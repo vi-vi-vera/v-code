@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库和前端骨架。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架和 Docker 沙箱。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -51,18 +51,29 @@ v-code/
 │   │   ├── app.ts       组装中间件和路由
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义、数据库连接、迁移执行
+│   │   ├── sandbox/     沙箱接口与 Docker 实现
 │   │   └── routes/      接口
+│   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
 │   ├── scripts/         辅助脚本（启动本地数据库、执行迁移）
 │   └── test/            自动化测试
-├── web/                 前端（待开发）
+├── web/                 前端
+│   ├── index.html       页面入口
+│   ├── vite.config.ts   开发服务器与代理配置
+│   └── src/
+│       ├── main.tsx     把 React 挂到页面上
+│       ├── App.tsx      首页：显示后端和数据库状态
+│       └── api.ts       调用后端接口
 └── docs/
-    └── learn/           每一步开发涉及的知识点
+    ├── learn/           每一步开发涉及的知识点
+    └── deploy-research.md  平台部署选型与成本调研
 ```
 
 ## 快速开始
 
 需要 Node.js 22 及以上版本、pnpm 和 Docker。
+
+**1. 启动后端**
 
 ```bash
 cd server
@@ -70,28 +81,44 @@ cp .env.example .env     # 复制配置模板，按需修改
 pnpm install             # 安装依赖
 pnpm db:up               # 用 Docker 启动本地 PostgreSQL（端口 5433）
 pnpm db:migrate          # 建表
-pnpm dev                 # 启动开发服务，改代码后自动重启
+pnpm sandbox:build       # 构建沙箱镜像
+pnpm dev                 # 启动开发服务（端口 4000），改代码后自动重启
 ```
 
-另开一个终端验证：
+**2. 启动前端**（另开一个终端）
 
 ```bash
-curl http://localhost:4000/api/health
-# {"status":"ok","db":"ok"}
+cd web
+pnpm install
+pnpm dev                 # 启动开发服务（端口 5173）
 ```
+
+浏览器打开 http://localhost:5173 ，看到“后端：正常”“数据库：正常”就说明前后端都跑通了。
+如果服务运行在远程机器上，把 `localhost` 换成那台机器的 IP。
+
+前端通过开发代理访问后端：页面请求 `/api/...` 时，Vite 会把请求转发到 `http://localhost:4000`。
+后端不在这个地址时，在 `web/.env.local` 里设置 `API_PROXY_TARGET`。
 
 其他命令：
 
 ```bash
-pnpm test                       # 运行测试（需要先 pnpm db:up）
+# server/ 目录
+pnpm test                       # 运行测试（需要先 pnpm db:up 和 pnpm sandbox:build）
 pnpm typecheck                  # 类型检查
 pnpm db:generate --name xxx     # 修改表结构后生成新的迁移
 pnpm build && pnpm start        # 编译并以生产方式运行
+
+# web/ 目录
+pnpm test                       # 运行组件测试
+pnpm typecheck                  # 类型检查
+pnpm build                      # 打包到 dist/
 ```
 
 ## 配置
 
-所有配置都通过环境变量传入，模板见 `server/.env.example`。
+所有配置都通过环境变量传入。
+
+**后端**（模板见 `server/.env.example`）
 
 | 变量 | 说明 | 默认值 |
 |---|---|---|
@@ -99,12 +126,18 @@ pnpm build && pnpm start        # 编译并以生产方式运行
 | `PORT` | 后端监听端口 | 4000 |
 | `DATABASE_URL` | PostgreSQL 连接地址，必填。上线时改成线上数据库地址即可 | 无 |
 
+**前端**（仅开发时使用）
+
+| 变量 | 说明 | 默认值 |
+|---|---|---|
+| `API_PROXY_TARGET` | 开发代理把 `/api` 请求转发到哪里 | http://localhost:4000 |
+
 ## 路线图
 
 - [x] 1. 后端骨架：Express、配置校验、健康检查、测试
 - [x] 2. 数据库：PostgreSQL + drizzle，建立核心表
-- [ ] 3. 前端骨架：前后端联通
-- [ ] 4. 沙箱：用 Docker 创建容器并执行命令
+- [x] 3. 前端骨架：前后端联通
+- [x] 4. 沙箱：用 Docker 创建容器并执行命令
 - [ ] 5. runner：在沙箱里运行 AI Agent
 - [ ] 6. 对话链路：流式输出到前端，消息落库
 - [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
