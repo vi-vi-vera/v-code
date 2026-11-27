@@ -1,0 +1,8 @@
+# 沙箱镜像只需要 runner 源码和 src/agent-event.ts，其余一律排除。
+# 特别注意：.env 里有密钥，绝不能进入镜像。
+*
+!runner/package.json
+!runner/pnpm-lock.yaml
+!runner/src
+runner/src/**/*.test.ts
+!src/agent-event.ts

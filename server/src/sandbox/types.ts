@@ -19,6 +19,8 @@ export type ExecChunk =
 export type ExecOptions = {
   cwd?: string
   env?: Record<string, string>
+  /** 写入命令标准输入的内容，写完即关闭输入。用于传递较长或不宜出现在命令行里的数据。 */
+  stdin?: string
   signal?: AbortSignal
 }
 

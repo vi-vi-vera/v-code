@@ -55,6 +55,14 @@ describe('DockerSandboxProvider', () => {
     expect(r.stdout).toBe('/tmp\n你好\n')
   })
 
+  it('writes stdin and closes it', async () => {
+    const big = 'x'.repeat(200_000)
+    const r = await collect(provider.exec(projectId, 'wc -c; ', { stdin: big }))
+    expect(r.stdout.trim()).toBe('200000')
+    const utf8 = await collect(provider.exec(projectId, 'cat', { stdin: '{"prompt":"你好"}\n' }))
+    expect(utf8.stdout).toBe('{"prompt":"你好"}\n')
+  })
+
   it('streams output while the command is still running', async () => {
     const started = Date.now()
     let firstAt = 0

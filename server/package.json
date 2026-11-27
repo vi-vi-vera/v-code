@@ -15,7 +15,8 @@
     "db:up": "bash scripts/db-up.sh",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx scripts/migrate.ts",
-    "sandbox:build": "docker build -t v-code-sandbox:dev -f docker/sandbox.Dockerfile docker"
+    "sandbox:build": "docker build -t v-code-sandbox:dev -f docker/sandbox.Dockerfile .",
+    "agent:try": "tsx scripts/agent-try.ts"
   },
   "dependencies": {
     "dockerode": "^5.0.1",

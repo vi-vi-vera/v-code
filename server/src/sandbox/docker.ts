@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { PassThrough, type Readable } from 'node:stream'
+import { PassThrough, type Duplex } from 'node:stream'
 import Docker from 'dockerode'
 import {
   SandboxNotFoundError,
@@ -101,14 +101,20 @@ export class DockerSandboxProvider implements SandboxProvider {
     // 进程组号（= 这个 bash 的 PID）写进 pidFile，取消时据此结束整组进程，包括命令启动的子进程。
     // 用户命令通过位置参数 $1 传入，不拼进字符串，避免引号转义问题。
     const wrapper = `echo $$ > ${pidFile}; trap 'rm -f ${pidFile}' EXIT; eval "$1"`
+    const hasStdin = options.stdin !== undefined
     const exec = await container.exec({
       Cmd: ['setsid', '-w', 'bash', '-lc', wrapper, '_', command],
       WorkingDir: options.cwd ?? WORKDIR,
       Env: Object.entries(options.env ?? {}).map(([k, v]) => `${k}=${v}`),
+      AttachStdin: hasStdin,
       AttachStdout: true,
       AttachStderr: true,
     })
-    const stream = (await exec.start({ hijack: true, stdin: false })) as Readable
+    const stream = (await exec.start({ hijack: true, stdin: hasStdin })) as Duplex
+    if (hasStdin) {
+      // hijack 模式下 stream 是双向的：写入的数据进入命令的标准输入；end() 让命令读到输入结束
+      stream.end(options.stdin)
+    }
 
     // Docker 把 stdout 和 stderr 混在同一条流里（每段前带 8 字节的头），demuxStream 负责拆开
     const stdout = new PassThrough()
