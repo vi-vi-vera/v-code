@@ -8,5 +8,6 @@
 | 2 | [数据库](02-database.md) | PostgreSQL、SQL、Docker、表设计（主键/外键/级联/约束/JSONB）、ORM、迁移、连接池、依赖注入 |
 | 3 | [前端骨架](03-frontend-skeleton.md) | 浏览器如何加载页面、Vite、React 组件与状态、useEffect、fetch、开发代理与跨域、Tailwind、组件测试 |
 | 4 | [沙箱](04-sandbox.md) | 容器隔离原理、Dockerfile、接口与实现分离、dockerode、资源限制与降权、幂等与并发、异步迭代器流式输出、进程组与取消 |
+| 5 | [runner](05-runner.md) | Agent 循环、为什么 runner 在沙箱里、stdin/stdout 通信与 JSON Lines、事件翻译层、缓冲区拼行、密钥传递、esbuild 与多阶段构建、.dockerignore、模型网关 |
 
 后续每完成一步，会在这里追加一篇。

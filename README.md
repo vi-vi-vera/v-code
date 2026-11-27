@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架和 Docker 沙箱。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱，AI 已经能在沙箱里写代码、执行命令。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -49,13 +49,16 @@ v-code/
 │   ├── src/
 │   │   ├── index.ts     启动入口
 │   │   ├── app.ts       组装中间件和路由
+│   │   ├── agent-event.ts  runner 与后端之间的事件协议
+│   │   ├── agent/       在沙箱里启动 runner、解析事件
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义、数据库连接、迁移执行
 │   │   ├── sandbox/     沙箱接口与 Docker 实现
 │   │   └── routes/      接口
+│   ├── runner/          运行在沙箱里的 AI 进程（独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
-│   ├── scripts/         辅助脚本（启动本地数据库、执行迁移）
+│   ├── scripts/         辅助脚本（启动本地数据库、执行迁移、体验 AI）
 │   └── test/            自动化测试
 ├── web/                 前端
 │   ├── index.html       页面入口
@@ -66,6 +69,7 @@ v-code/
 │       └── api.ts       调用后端接口
 └── docs/
     ├── learn/           每一步开发涉及的知识点
+    ├── model-gateway-research.md  模型网关选型调研
     └── deploy-research.md  平台部署选型与成本调研
 ```
 
@@ -77,12 +81,18 @@ v-code/
 
 ```bash
 cd server
-cp .env.example .env     # 复制配置模板，按需修改
+cp .env.example .env     # 复制配置模板，填入模型网关的地址和 key
 pnpm install             # 安装依赖
 pnpm db:up               # 用 Docker 启动本地 PostgreSQL（端口 5433）
 pnpm db:migrate          # 建表
-pnpm sandbox:build       # 构建沙箱镜像
+pnpm sandbox:build       # 构建沙箱镜像（包含 runner）
 pnpm dev                 # 启动开发服务（端口 4000），改代码后自动重启
+```
+
+体验一下 AI 在沙箱里干活：
+
+```bash
+pnpm agent:try "用 node 写一个打印 1 到 5 的脚本并运行它"
 ```
 
 **2. 启动前端**（另开一个终端）
@@ -107,6 +117,10 @@ pnpm test                       # 运行测试（需要先 pnpm db:up 和 pnpm s
 pnpm typecheck                  # 类型检查
 pnpm db:generate --name xxx     # 修改表结构后生成新的迁移
 pnpm build && pnpm start        # 编译并以生产方式运行
+RUN_LLM_TESTS=1 ./node_modules/.bin/vitest run test/agent.e2e.test.ts   # 真实调用模型的端到端测试（会产生费用）
+
+# server/runner/ 目录
+pnpm test                       # runner 的单元测试
 
 # web/ 目录
 pnpm test                       # 运行组件测试
@@ -125,6 +139,11 @@ pnpm build                      # 打包到 dist/
 | `NODE_ENV` | 运行环境：development / test / production | development |
 | `PORT` | 后端监听端口 | 4000 |
 | `DATABASE_URL` | PostgreSQL 连接地址，必填。上线时改成线上数据库地址即可 | 无 |
+| `ANTHROPIC_BASE_URL` | 模型网关地址，需支持 Anthropic Messages 协议，不带 `/v1` | 无 |
+| `ANTHROPIC_AUTH_TOKEN` | 模型网关的 key | 无 |
+| `ANTHROPIC_MODEL` | 模型名 | 无 |
+
+模型网关的选型和接入方式见 [docs/model-gateway-research.md](docs/model-gateway-research.md)。
 
 **前端**（仅开发时使用）
 
@@ -138,7 +157,7 @@ pnpm build                      # 打包到 dist/
 - [x] 2. 数据库：PostgreSQL + drizzle，建立核心表
 - [x] 3. 前端骨架：前后端联通
 - [x] 4. 沙箱：用 Docker 创建容器并执行命令
-- [ ] 5. runner：在沙箱里运行 AI Agent
+- [x] 5. runner：在沙箱里运行 AI Agent
 - [ ] 6. 对话链路：流式输出到前端，消息落库
 - [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
 - [ ] 8. 断线续传、取消、版本快照与恢复
