@@ -10,8 +10,15 @@
 export type AgentRunInput = {
   prompt: string
   model: string
-  /** 上一轮的续接状态；首次对话不传。由 runner 产出、server 原样保存，server 不解析其内容。 */
-  resumeState?: unknown
+  /**
+   * 会话记录存储（对应源码 request.sessionStore）。runner 把它交给 SDK 的 sessionStore 选项，
+   * SDK 运行中通过 HTTP 把会话记录写回后端、开始前从后端读回。
+   */
+  sessionStore?: { endpoint: string; token: string }
+  /** 续接上一轮的 Claude sessionId（对应源码 agentSessionId → options.resume） */
+  resumeSessionId?: string
+  /** 没有 sessionId 但有记录时，接着最近一次会话（对应源码 continueSession → options.continue） */
+  continueSession?: boolean
 }
 
 export type AgentEvent =
@@ -20,7 +27,8 @@ export type AgentEvent =
   | { type: 'tool-call'; toolCallId: string; toolName: string; input: unknown }
   | { type: 'tool-result'; toolCallId: string; output: string; isError: boolean }
   | { type: 'usage'; inputTokens: number; outputTokens: number; cacheReadTokens: number }
-  | { type: 'resume-state'; state: unknown }
+  /** 本轮 Claude 的 sessionId，后端保存为线程的续接指针，下一轮 resume 用 */
+  | { type: 'session'; sessionId: string }
   | { type: 'finish'; reason: 'stop' | 'error' }
   | { type: 'error'; message: string }
 

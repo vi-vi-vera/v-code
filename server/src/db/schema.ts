@@ -1,5 +1,17 @@
-import { sql } from 'drizzle-orm'
-import { integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core'
+import { relations, sql } from 'drizzle-orm'
+import {
+  bigserial,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core'
 
 const id = () => uuid('id').primaryKey().defaultRandom()
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -17,16 +29,24 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 })
 
+/**
+ * 项目。对应源码里的 sessions + projects（源码两套并存，这里只保留一张）。
+ * 对外接口里的 sessionId 就是这里的 id。
+ */
 export const projects = pgTable('projects', {
   id: id(),
   ownerId: uuid('owner_id')
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  pinnedAt: timestamp('pinned_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
 
+export const threadStatus = pgEnum('thread_status', ['pending', 'active', 'archived'])
+
+/** 线程。对应源码 chat_threads。 */
 export const threads = pgTable('threads', {
   id: id(),
   projectId: uuid('project_id')
@@ -34,6 +54,11 @@ export const threads = pgTable('threads', {
     .references(() => projects.id, { onDelete: 'cascade' }),
   title: text('title').notNull().default('新对话'),
   runtime: text('runtime').notNull().default('claude'),
+  status: threadStatus('status').notNull().default('active'),
+  /** 续接指针：上一轮结束时 Claude 的 sessionId，下一轮用它 resume。对应源码 provider_thread_id。 */
+  providerThreadId: text('provider_thread_id'),
+  currentConversationId: uuid('current_conversation_id'),
+  lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
@@ -45,19 +70,37 @@ export const conversationStatus = pgEnum('conversation_status', [
   'cancelled',
 ])
 
-export const conversations = pgTable('conversations', {
-  id: id(),
-  threadId: uuid('thread_id')
-    .notNull()
-    .references(() => threads.id, { onDelete: 'cascade' }),
-  status: conversationStatus('status').notNull().default('running'),
-  model: text('model').notNull(),
-  createdAt: createdAt(),
-  finishedAt: timestamp('finished_at', { withTimezone: true }),
-})
+/** 一轮对话：用户发一条消息到 AI 回复结束。 */
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: id(),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    /** 发起人。对应源码 conversations.user_id。 */
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    status: conversationStatus('status').notNull().default('running'),
+    model: text('model').notNull(),
+    /** 这一轮实际使用的 Claude sessionId。对应源码 agent_session_id。 */
+    agentSessionId: text('agent_session_id'),
+    error: text('error'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+    cacheReadTokens: integer('cache_read_tokens'),
+    createdAt: createdAt(),
+    finishedAt: timestamp('finished_at', { withTimezone: true }),
+  },
+  (t) => [index('idx_conversations_thread_created').on(t.threadId, t.createdAt)],
+)
 
 export const messageRole = pgEnum('message_role', ['user', 'assistant'])
 
+/**
+ * 消息。parts 是 Vercel AI SDK 的 UIMessage parts（工具 part 为 tool-{工具名}），
+ * 与前端 useChat 内存里的结构一致，读出来可以直接交给前端。
+ * seq 在一轮（conversation）内从 1 开始编号，与源码 sequence_number 一致。
+ */
 export const messages = pgTable(
   'messages',
   {
@@ -68,7 +111,63 @@ export const messages = pgTable(
     role: messageRole('role').notNull(),
     parts: jsonb('parts').notNull(),
     seq: integer('seq').notNull(),
+    traceId: text('trace_id'),
+    metadata: jsonb('metadata'),
     createdAt: createdAt(),
+    updatedAt: updatedAt(),
   },
   (t) => [unique('messages_conversation_seq_unique').on(t.conversationId, t.seq)],
 )
+
+/**
+ * Claude Agent SDK 的会话记录，一行一条（SessionStoreEntry）。结构与源码同名表一致。
+ * 沙箱里的 runner 通过 SDK 的 sessionStore 接口，在运行过程中把记录持续写进来；
+ * 下一轮开始前再从这里读回去。沙箱随时可以销毁，AI 的“记忆”以这张表为准。
+ *
+ * 作用域（project_id, thread_id）来自签名 token，runner 无法越权读写别的线程。
+ * key 的其余部分（claude_project_key / claude_session_id / claude_subpath）由 SDK 决定。
+ */
+export const claudeSessionEntries = pgTable(
+  'claude_session_entries',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    threadId: uuid('thread_id')
+      .notNull()
+      .references(() => threads.id, { onDelete: 'cascade' }),
+    claudeProjectKey: text('claude_project_key').notNull(),
+    claudeSessionId: text('claude_session_id').notNull(),
+    /** 子记录路径（例如子 agent 的记录）；主记录为 null */
+    claudeSubpath: text('claude_subpath'),
+    /** claude_subpath 的非空版本（null 记为 ''），用于唯一索引 */
+    claudeSubpathKey: text('claude_subpath_key').notNull().default(''),
+    /** 记录自带的 uuid，用于去重：SDK 重试 append 时同一条不会写两次 */
+    entryUuid: text('entry_uuid'),
+    entry: jsonb('entry').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('idx_claude_session_entries_scope_key').on(
+      t.projectId,
+      t.threadId,
+      t.claudeProjectKey,
+      t.claudeSessionId,
+      t.claudeSubpath,
+      t.id,
+    ),
+    uniqueIndex('uq_claude_session_entries_entry_uuid')
+      .on(t.projectId, t.threadId, t.claudeProjectKey, t.claudeSessionId, t.claudeSubpathKey, t.entryUuid)
+      .where(sql`${t.entryUuid} is not null`),
+  ],
+)
+
+// 关系声明：只影响 drizzle 的关联查询（with: {...}），不改变数据库结构
+export const threadsRelations = relations(threads, ({ one }) => ({
+  project: one(projects, { fields: [threads.projectId], references: [projects.id] }),
+}))
+
+export const conversationsRelations = relations(conversations, ({ one }) => ({
+  thread: one(threads, { fields: [conversations.threadId], references: [threads.id] }),
+}))

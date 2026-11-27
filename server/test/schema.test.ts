@@ -9,7 +9,7 @@ const { db, pool } = createDb(TEST_DATABASE_URL)
 afterAll(() => pool.end())
 
 beforeEach(async () => {
-  await db.execute(sql`truncate users, projects, threads, conversations, messages cascade`)
+  await db.execute(sql`truncate users, projects, threads, conversations, messages, claude_session_entries cascade`)
 })
 
 async function seed() {

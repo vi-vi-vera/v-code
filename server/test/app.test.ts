@@ -1,11 +1,21 @@
 import request from 'supertest'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import { createApp } from '../src/app.js'
+import { createApp as createAppWithDeps } from '../src/app.js'
 import { loadEnv } from '../src/config/env.js'
-import { createDb } from '../src/db/client.js'
+import { createDb, type Db } from '../src/db/client.js'
 import { TEST_DATABASE_URL } from './global-setup.js'
+import { chatDeps, FakeSandbox } from './helpers.js'
+
+const createApp = ({ db }: { db: Db }) => createAppWithDeps(chatDeps(db, new FakeSandbox()))
 
 const DB_URL = 'postgres://vcode:vcode@localhost:5433/vcode'
+const REQUIRED = {
+  DATABASE_URL: DB_URL,
+  ANTHROPIC_BASE_URL: 'https://gateway.example',
+  ANTHROPIC_AUTH_TOKEN: 'token',
+  ANTHROPIC_MODEL: 'model',
+  SESSION_STORE_TOKEN_SECRET: 'x'.repeat(32),
+}
 
 describe('app', () => {
   const { db, pool } = createDb(TEST_DATABASE_URL)
@@ -42,25 +52,36 @@ describe('app', () => {
   it('unknown route returns 404 json', async () => {
     const res = await request(createApp({ db })).get('/api/nope')
     expect(res.status).toBe(404)
-    expect(res.body.error.code).toBe('not_found')
+    expect(res.body).toMatchObject({ code: 1, status: 'error' })
   })
 })
 
 describe('loadEnv', () => {
   it('applies defaults', () => {
-    expect(loadEnv({ DATABASE_URL: DB_URL })).toEqual({
+    expect(loadEnv(REQUIRED)).toEqual({
+      ...REQUIRED,
       NODE_ENV: 'development',
       PORT: 4000,
-      DATABASE_URL: DB_URL,
+      SANDBOX_IMAGE: 'v-code-sandbox:dev',
+      SANDBOX_CALLBACK_BASE_URL: 'http://host.docker.internal:4000',
     })
   })
 
+  it('requires a long enough session store token secret', () => {
+    expect(() => loadEnv({ ...REQUIRED, SESSION_STORE_TOKEN_SECRET: 'short' })).toThrow(/SESSION_STORE_TOKEN_SECRET/)
+  })
+
   it('rejects invalid PORT', () => {
-    expect(() => loadEnv({ DATABASE_URL: DB_URL, PORT: 'abc' })).toThrow(/Invalid environment variables/)
+    expect(() => loadEnv({ ...REQUIRED, PORT: 'abc' })).toThrow(/Invalid environment variables/)
   })
 
   it('requires a postgres DATABASE_URL', () => {
-    expect(() => loadEnv({})).toThrow(/DATABASE_URL/)
-    expect(() => loadEnv({ DATABASE_URL: 'mysql://localhost/x' })).toThrow(/DATABASE_URL/)
+    expect(() => loadEnv({ ...REQUIRED, DATABASE_URL: undefined })).toThrow(/DATABASE_URL/)
+    expect(() => loadEnv({ ...REQUIRED, DATABASE_URL: 'mysql://localhost/x' })).toThrow(/DATABASE_URL/)
+  })
+
+  it('requires model gateway settings', () => {
+    expect(() => loadEnv({ ...REQUIRED, ANTHROPIC_AUTH_TOKEN: '' })).toThrow(/ANTHROPIC_AUTH_TOKEN/)
+    expect(() => loadEnv({ ...REQUIRED, ANTHROPIC_BASE_URL: 'not a url' })).toThrow(/ANTHROPIC_BASE_URL/)
   })
 })

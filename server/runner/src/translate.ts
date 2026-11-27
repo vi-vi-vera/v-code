@@ -26,8 +26,6 @@ export class ClaudeEventTranslator {
         )
       case 'user':
         return this.fromUserMessage(msg.message.content)
-      case 'system':
-        return msg.subtype === 'init' ? [{ type: 'resume-state', state: { sessionId: msg.session_id } }] : []
       case 'result': {
         const usage = msg.usage
         const events: AgentEvent[] = [

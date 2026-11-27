@@ -1,5 +1,6 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentRunInput } from '../../src/agent-event.js'
+import { buildSessionOptions } from './session.js'
 import { ClaudeEventTranslator } from './translate.js'
 
 const WORKSPACE = process.env.VCODE_WORKSPACE ?? '/workspace'
@@ -15,14 +16,10 @@ async function readInput(): Promise<AgentRunInput> {
   if (typeof input.prompt !== 'string' || typeof input.model !== 'string') {
     throw new Error('invalid input: prompt and model are required')
   }
-  return input
-}
-
-function resumeSessionId(state: unknown): string | undefined {
-  if (state && typeof state === 'object' && 'sessionId' in state && typeof state.sessionId === 'string') {
-    return state.sessionId
+  if (input.resumeSessionId && input.continueSession) {
+    throw new Error('invalid input: resumeSessionId and continueSession are mutually exclusive')
   }
-  return undefined
+  return input
 }
 
 async function main() {
@@ -31,13 +28,13 @@ async function main() {
   const abortController = new AbortController()
   process.once('SIGTERM', () => abortController.abort())
 
-  let finished = false
+  let finishEvent: AgentEvent | undefined
   for await (const message of query({
     prompt: input.prompt,
     options: {
       cwd: WORKSPACE,
       model: input.model,
-      resume: resumeSessionId(input.resumeState),
+      ...buildSessionOptions(input),
       abortController,
       includePartialMessages: true,
       // 沙箱本身就是隔离边界，在里面放行所有工具，不再逐个询问
@@ -48,12 +45,13 @@ async function main() {
       stderr: (data) => process.stderr.write(data),
     },
   })) {
+    if (message.type === 'system' && message.subtype === 'init') emit({ type: 'session', sessionId: message.session_id })
     for (const event of translator.translate(message)) {
-      if (event.type === 'finish') finished = true
-      emit(event)
+      if (event.type === 'finish') finishEvent = event
+      else emit(event)
     }
   }
-  if (!finished) emit({ type: 'finish', reason: abortController.signal.aborted ? 'error' : 'stop' })
+  emit(finishEvent ?? { type: 'finish', reason: abortController.signal.aborted ? 'error' : 'stop' })
 }
 
 main().catch((err: unknown) => {

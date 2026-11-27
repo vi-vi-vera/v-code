@@ -80,6 +80,8 @@ export class DockerSandboxProvider implements SandboxProvider {
         CapDrop: ['ALL'],
         SecurityOpt: ['no-new-privileges'],
         Init: true,
+        // 让容器里能用 host.docker.internal 访问宿主机（runner 回调后端的会话记录接口）
+        ExtraHosts: ['host.docker.internal:host-gateway'],
       },
     })
     await container.start()

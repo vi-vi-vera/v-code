@@ -57,10 +57,9 @@ describe('ClaudeEventTranslator', () => {
     expect(t.translate(msg({ type: 'user', message: { content: '纯文本输入' } }))).toEqual([])
   })
 
-  it('emits resume state on init', () => {
+  it('ignores system messages (resume state is emitted by main after the run)', () => {
     const t = new ClaudeEventTranslator()
-    expect(t.translate(msg({ type: 'system', subtype: 'init', session_id: 's-1' })))
-      .toEqual([{ type: 'resume-state', state: { sessionId: 's-1' } }])
+    expect(t.translate(msg({ type: 'system', subtype: 'init', session_id: 's-1' }))).toEqual([])
   })
 
   it('emits usage and finish on success, error and finish on failure', () => {

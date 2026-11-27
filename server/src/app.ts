@@ -1,22 +1,33 @@
-import express, { type ErrorRequestHandler } from 'express'
-import type { Db } from './db/client.js'
+import express from 'express'
+import { createChatService, SESSION_STORE_PATH, type ChatDeps } from './agent/chat.js'
+import { errorHandler, notFoundHandler } from './http.js'
+import { localUser } from './middleware/local-user.js'
+import { createAgentRouter, createConversationsRouter } from './routes/agent.js'
 import { createHealthRouter } from './routes/health.js'
+import { createProjectsRouter } from './routes/projects.js'
+import { createSessionsRouter } from './routes/sessions.js'
+import { createSessionStoreRouter } from './session-store/routes.js'
 
-const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
-  console.error(err)
-  res.status(500).json({ error: { code: 'internal_error', message: 'Internal Server Error' } })
-}
-
-export function createApp({ db }: { db: Db }) {
+export function createApp(deps: ChatDeps) {
   const app = express()
   app.disable('x-powered-by')
+  // 会话记录一批可能较大（工具输出等），回调接口放宽到 20mb
+  app.use(SESSION_STORE_PATH, express.json({ limit: '20mb' }))
   app.use(express.json({ limit: '1mb' }))
 
-  app.use('/api/health', createHealthRouter(db))
+  const chat = createChatService(deps)
 
-  app.use((_req, res) => {
-    res.status(404).json({ error: { code: 'not_found', message: 'Not Found' } })
-  })
+  app.use('/api/health', createHealthRouter(deps.db))
+  // 沙箱回调接口：身份由 token 决定，不经过用户中间件
+  app.use(SESSION_STORE_PATH, createSessionStoreRouter(deps.sessionStore, deps.tokens))
+
+  app.use('/api', localUser(deps.db))
+  app.use('/api/projects', createProjectsRouter(deps.db))
+  app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))
+  app.use('/api/agent', createAgentRouter(chat))
+  app.use('/api/conversations', createConversationsRouter(chat))
+
+  app.use(notFoundHandler)
   app.use(errorHandler)
 
   return app
