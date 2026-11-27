@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱，AI 已经能在沙箱里写代码、执行命令。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及后端的流式聊天接口。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -50,11 +50,14 @@ v-code/
 │   │   ├── index.ts     启动入口
 │   │   ├── app.ts       组装中间件和路由
 │   │   ├── agent-event.ts  runner 与后端之间的事件协议
-│   │   ├── agent/       在沙箱里启动 runner、解析事件
+│   │   ├── agent/       一轮对话的流程：续接决策、启动 runner、转成 UI 消息流、增量落库
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义、数据库连接、迁移执行
+│   │   ├── middleware/  请求中间件（目前是临时的本地用户）
 │   │   ├── sandbox/     沙箱接口与 Docker 实现
-│   │   └── routes/      接口
+│   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
+│   │   ├── http.ts      统一的响应格式、错误处理和请求校验
+│   │   └── routes/      接口：项目、会话、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -81,7 +84,7 @@ v-code/
 
 ```bash
 cd server
-cp .env.example .env     # 复制配置模板，填入模型网关的地址和 key
+cp .env.example .env     # 复制配置模板，填入模型网关的地址和 key，以及 token 密钥
 pnpm install             # 安装依赖
 pnpm db:up               # 用 Docker 启动本地 PostgreSQL（端口 5433）
 pnpm db:migrate          # 建表
@@ -94,6 +97,33 @@ pnpm dev                 # 启动开发服务（端口 4000），改代码后自
 ```bash
 pnpm agent:try "用 node 写一个打印 1 到 5 的脚本并运行它"
 ```
+
+或者通过接口走一遍完整的聊天流程（`-N` 让 curl 边收边打印）：
+
+```bash
+curl -X POST localhost:4000/api/projects -H 'content-type: application/json' -d '{"name":"demo"}'
+curl -X POST localhost:4000/api/projects/<项目ID>/threads -H 'content-type: application/json' -d '{}'
+curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: application/json' \
+  -d '{"sessionId":"<项目ID>","threadId":"<线程ID>","prompt":"写一个 hello.txt"}'
+```
+
+### 后端接口
+
+接口路径与原项目保持一致，其中 `sessionId` 就是项目 ID。
+
+| 方法 | 路径 | 作用 |
+|---|---|---|
+| GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先）/ 新建项目 |
+| PATCH | `/api/projects/:projectId` | 改名 `{name}` / 置顶 `{pinned}` |
+| POST | `/api/projects/:projectId/threads` | 新建线程 |
+| GET | `/api/sessions/:sessionId?threadId=` | 项目详情、线程列表、当前线程的对话与消息、流状态 |
+| DELETE | `/api/sessions/:sessionId` | 删除项目（连同沙箱） |
+| POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）；项目里已有一轮在跑时返回 423 |
+| POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
+| POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
+
+普通接口统一返回 `{ code: 0, status: 'success', data }`，失败返回 `{ code: 1, status: 'error', message }`。
+登录功能完成之前，所有请求都视为同一个本地用户。
 
 **2. 启动前端**（另开一个终端）
 
@@ -142,6 +172,9 @@ pnpm build                      # 打包到 dist/
 | `ANTHROPIC_BASE_URL` | 模型网关地址，需支持 Anthropic Messages 协议，不带 `/v1` | 无 |
 | `ANTHROPIC_AUTH_TOKEN` | 模型网关的 key | 无 |
 | `ANTHROPIC_MODEL` | 模型名 | 无 |
+| `SANDBOX_IMAGE` | 沙箱使用的 Docker 镜像 | v-code-sandbox:dev |
+| `SESSION_STORE_TOKEN_SECRET` | 签发会话记录回调 token 的密钥，至少 32 个字符，必填 | 无 |
+| `SANDBOX_CALLBACK_BASE_URL` | 沙箱里访问后端的地址 | http://host.docker.internal:端口 |
 
 模型网关的选型和接入方式见 [docs/model-gateway-research.md](docs/model-gateway-research.md)。
 
@@ -159,6 +192,9 @@ pnpm build                      # 打包到 dist/
 - [x] 4. 沙箱：用 Docker 创建容器并执行命令
 - [x] 5. runner：在沙箱里运行 AI Agent
 - [ ] 6. 对话链路：流式输出到前端，消息落库
+  - [x] 6a. 后端：接口与原项目对齐、SSE 流式聊天、消息增量落库、AI 会话记录存数据库（沙箱销毁后仍能续接）
+  - [ ] 6b. 前端：项目列表与聊天页，接入 Vercel AI SDK `useChat`
+  - [ ] 6c. 前端：思考过程与工具调用卡片，刷新后恢复历史
 - [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
 - [ ] 8. 断线续传、取消、版本快照与恢复
 - [ ] 9. 登录（GitHub OAuth）

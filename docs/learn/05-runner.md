@@ -207,6 +207,8 @@ runner 每产生一个事件，就往标准输出写一行 JSON。这种格式�
 | `error` | 出错信息 |
 | `finish` | 结束，`stop` 正常完成，`error` 出错 |
 
+> **后续变化**：第 6a 步对齐原项目的会话续接方式后，`resume-state` 换成了 `session`（只带 sessionId），输入里的 `resumeState` 换成了 `sessionStore`、`resumeSessionId`、`continueSession`。会话记录改由 SDK 在运行中通过 HTTP 写回后端。详见 [第 6a 步第 5 节](06a-chat-backend.md#5-多轮对话ai-怎么记住上一轮)。
+
 这个协议定义在 `server/src/agent-event.ts`，runner 和后端**共用同一个文件**，保证两边理解一致。
 
 ## 5. 为什么要自己定义事件，而不直接用 SDK 的消息
