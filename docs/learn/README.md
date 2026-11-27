@@ -5,5 +5,6 @@
 | 步骤 | 文档 | 主要内容 |
 |---|---|---|
 | 1 | [后端骨架](01-backend-skeleton.md) | 前后端、HTTP、端口、Node.js、包管理、TypeScript、Express 中间件、环境变量、自动化测试 |
+| 2 | [数据库](02-database.md) | PostgreSQL、SQL、Docker、表设计（主键/外键/级联/约束/JSONB）、ORM、迁移、连接池、依赖注入 |
 
 后续每完成一步，会在这里追加一篇。
