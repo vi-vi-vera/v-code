@@ -52,7 +52,7 @@ SDK 执行 Bash，把输出“1 2 3 4 5”交回模型
 模型思考 → 任务完成，用文字回复用户
 ```
 
-这个“**思考 → 调用工具 → 看结果 → 再思考**”的循环叫 **Agent 循环**。模型本身不会执行任何东西，它只是输出“我想调用某某工具，参数是……”，真正执行工具的是 SDK。
+这个“**思考 → 调用工具 → 看结果 → 再思考**”的循环叫 **Agent 循环**。模型本身不会执行任何东西，它只是输出“我想调用某某工具，参数是……”，真正执行工具的是 SDK（具体是谁，见第 3 节）。
 
 **Claude Agent SDK** 帮我们实现了这个循环，并内置了常用工具：Read（读文件）、Write（写文件）、Edit（改文件）、Bash（执行命令）、Grep（搜索）等。我们调用它的 `query()` 函数就行。
 
@@ -77,7 +77,85 @@ SDK 执行工具的地方，就是 runner 进程所在的地方。
 └──────────────┘  一行一个           └────────────────────────────┘
 ```
 
-## 3. 通信协议：stdin 进，stdout 出
+## 3. 工具到底是谁执行的
+
+第 1 节说“真正执行工具的是 SDK”，这里说得更准确一些。
+
+### 实际的进程树
+
+在沙箱里让 AI 执行 `sleep 8; echo ok`，趁它运行时用 `ps -eo pid,ppid,rss,args --forest` 抓到的进程树：
+
+```
+PID  PPID  内存    进程
+  9     0   85MB  node runner.mjs                    ← 我们的 runner
+ 21     9  205MB  └─ claude（SDK 自带的 Claude Code）  ← Agent 循环和工具调度都在这里
+ 78    21    3MB     └─ /bin/bash -c ...              ← Bash 工具启动的 shell
+ 79    78    1MB        └─ sleep 8                    ← AI 要执行的命令
+```
+
+可以看到，`query()` 并没有在 runner 进程里跑循环，而是**启动了一个 `claude` 子进程**（就是第 8 节提到的那个 384MB 的程序）。“思考 → 调工具 → 看结果”的循环在它里面完成，runner 只负责传参数、收消息。
+
+所以分工是：
+
+| 角色 | 做什么 |
+|---|---|
+| 模型 | **决定**调用哪个工具、传什么参数。它只输出一段“我要调 X”的文字，自己不执行任何东西 |
+| claude 进程 | **调度**：收到模型的调用请求，交给对应的执行者，再把结果送回模型 |
+| 执行者 | **真正干活**：取决于是哪一类工具，见下表 |
+
+### 三类工具
+
+| 工具类型 | 例子 | 谁执行 | 在哪执行 |
+|---|---|---|---|
+| 内置工具 | Read、Write、Edit、Bash、Grep | claude 进程自己 | 沙箱里 |
+| 自定义工具 | 平台自己写的工具，比如“通知预览已就绪” | runner 里我们写的函数（claude 回调 runner） | 沙箱里，runner 进程内 |
+| 第三方 MCP 工具 | GitHub、数据库、浏览器自动化等 | MCP 服务器 | 看接入方式，见下文 |
+
+### MCP 是什么
+
+**MCP（Model Context Protocol）** 是一个“给 AI 接工具”的通用标准。任何人都可以按这个标准写一个 **MCP 服务器**，对外声明“我提供这些工具”；claude 进程作为 **MCP 客户端**连上去，就能把这些工具也交给模型使用。
+
+类比 USB：电脑只要支持 USB 接口，任何厂商的 USB 设备插上就能用，不用为每个设备单独适配。
+
+### MCP 服务器的 4 种接入方式
+
+通过 `query()` 的 `mcpServers` 选项配置：
+
+| 类型 | 服务器是什么 | 在哪执行 | 典型场景 |
+|---|---|---|---|
+| `stdio` | claude 启动的一个子进程，例如 `npx some-mcp-server` | 沙箱里 | 大部分开源 MCP：文件系统、浏览器自动化等 |
+| `http` / `sse` | 一个远程网址 | 远程服务器上 | GitHub 官方 MCP、各类 SaaS 服务 |
+| `sdk` | runner 代码里用 `createSdkMcpServer()` 和 `tool()` 定义 | runner 进程内 | 平台自己的工具（上表的“自定义工具”就是这种） |
+
+合起来是这样：
+
+```
+沙箱容器
+┌───────────────────────────────────────────────────────┐
+│ runner.mjs                                            │
+│  ├─ sdk 类型 MCP：平台自定义工具（函数在这里执行）         │
+│  └─ claude 进程（Agent 循环）                           │
+│       ├─ 内置工具：Bash / Write / Read …（自己执行）      │
+│       ├─ stdio 类型 MCP：子进程，例如 npx xxx-mcp         │
+│       └─ http 类型 MCP ──────────────────────────────────┼──> 远程 MCP 服务器
+└───────────────────────────────────────────────────────┘
+```
+
+### 对平台设计的影响
+
+1. **安全边界基本不变。** 除了远程 MCP，所有工具都在沙箱里执行，搞坏的只是容器。远程 MCP 由对方服务器执行，它能做什么取决于你给它的权限，比如 GitHub token 的范围。
+
+2. **需要“回到后端”的工具怎么做？** 有些事只有后端能做，比如部署网站、更新数据库里的状态、通知前端刷新预览。而 runner 拿不到数据库和平台密钥。常见做法有两种：
+   - **借用事件通道**：工具函数往 stdout 输出一个新类型的事件，后端收到后去执行。这种做法最简单，复用了现有的 stdin/stdout 协议。
+   - **回调后端接口**：给 runner 一个权限很小、短时间有效的令牌，工具函数用它调用后端的 HTTP 接口。
+
+3. **第三方 MCP 的密钥也会进沙箱。** `stdio` 类型的 MCP 常常需要 token（比如 GitHub token），这些 token 会出现在沙箱里，AI 执行的命令理论上能读到。这和第 7 节说的模型 key 是同一类问题，面向多用户时需要统一处理。
+
+4. **沙箱需要网络。** `stdio` 类型的 MCP 常用 `npx` 现场下载，需要能访问 npm；`http` 类型需要能访问对应的网址。
+
+> MCP 和平台自定义工具不在当前步骤范围内，路线图里放在“之后”的 MCP/Skill 一项。
+
+## 4. 通信协议：stdin 进，stdout 出
 
 runner 和后端是两个独立的进程，而且在不同的“机器”（容器）里，它们怎么说话？用最朴素的方式：**标准输入和标准输出**。
 
@@ -131,7 +209,7 @@ runner 每产生一个事件，就往标准输出写一行 JSON。这种格式�
 
 这个协议定义在 `server/src/agent-event.ts`，runner 和后端**共用同一个文件**，保证两边理解一致。
 
-## 4. 为什么要自己定义事件，而不直接用 SDK 的消息
+## 5. 为什么要自己定义事件，而不直接用 SDK 的消息
 
 SDK 输出的消息类型有 40 多种，结构复杂，而且是 Claude 专属的。如果后端和前端直接依赖它们：
 - 换一个 Agent 运行时（比如计划里提到的 opencode），前后端全都要改；
@@ -149,7 +227,7 @@ SDK 输出的消息类型有 40 多种，结构复杂，而且是 Claude 专属�
 
 **工具结果为什么在 `user` 消息里？** 在 Anthropic 协议里，工具的执行结果是以“用户”的身份发回给模型的。所以翻译器要从 `user` 消息里找 `tool_result`。
 
-## 5. 后端这一侧：runAgent
+## 6. 后端这一侧：runAgent
 
 ```ts
 for await (const event of runAgent({ sandbox, projectId, input, gateway })) {
@@ -173,7 +251,7 @@ for await (const event of runAgent({ sandbox, projectId, input, gateway })) {
 
 **3. 保证一定有结尾**：runner 可能崩溃、被取消、被内存超限杀掉，这时它来不及输出 `finish`。`runAgent` 会检查：如果到最后都没收到 `finish`，就自己补一个 `error` 和 `finish`。这样调用方永远能拿到明确的结束信号，不会一直等下去。
 
-## 6. 密钥怎么传、为什么这样传
+## 7. 密钥怎么传、为什么这样传
 
 模型网关的 key 是敏感信息。我们的做法：
 
@@ -192,7 +270,7 @@ sandbox.exec(projectId, 'exec node runner.mjs', {
 
 > 局限：runner 运行期间，AI 执行的 Bash 命令是 runner 的子进程，理论上能读到这个环境变量。现阶段只有你自己用，问题不大；以后要面向多个用户时，需要在后端加一层代理，让沙箱里根本拿不到真实的 key。
 
-## 7. 打包 runner 进镜像
+## 8. 打包 runner 进镜像
 
 runner 有自己的 `package.json`（依赖 Claude Agent SDK），放在 `server/runner/` 下，和后端的依赖分开。
 
@@ -245,7 +323,7 @@ COPY --from=runner-build /build/runner/node_modules /opt/vcode-runner/node_modul
 
 构建后在镜像里搜索确认过，没有 `.env` 文件。
 
-## 8. 踩过的坑
+## 9. 踩过的坑
 
 **1. 不能用 root 跳过权限确认。** 在宿主机上（以 root 身份）直接跑 SDK 时报错：`--dangerously-skip-permissions cannot be used with root/sudo privileges`。SDK 出于安全考虑，禁止 root 用户跳过权限确认。我们的沙箱本来就用普通用户 `node` 运行，所以在沙箱里没有这个问题。这也说明了第 4 步坚持不用 root 是对的。
 
@@ -255,7 +333,7 @@ COPY --from=runner-build /build/runner/node_modules /opt/vcode-runner/node_modul
 
 **4. 测试不要假设模型的具体行为。** 端到端测试最初断言“模型会用 Write 工具写文件”，结果模型选择了用 Bash 的 `echo > 文件` 来完成。两种做法都对。测试应该检查**结果**（文件内容对不对、每次工具调用都有结果），而不是**过程**（具体用了哪个工具）。
 
-## 9. 测试
+## 10. 测试
 
 | 测试 | 位置 | 说明 |
 |---|---|---|
@@ -273,7 +351,7 @@ RUN_LLM_TESTS=1 ./node_modules/.bin/vitest run test/agent.e2e.test.ts
 
 **假沙箱**：`run-agent.test.ts` 里写了一个实现了 `SandboxProvider` 接口的假对象，按预设吐出数据。这样不需要 Docker、不需要模型，就能精确地测试“半行拼接”“runner 崩溃”这类很难在真实环境里复现的情况。这正是接口和实现分离带来的好处。
 
-## 10. 常用命令
+## 11. 常用命令
 
 在 `server/` 目录下执行：
 
@@ -284,12 +362,13 @@ RUN_LLM_TESTS=1 ./node_modules/.bin/vitest run test/agent.e2e.test.ts
 | `cd runner && pnpm test` | 运行翻译器测试 |
 | `RUN_LLM_TESTS=1 ./node_modules/.bin/vitest run test/agent.e2e.test.ts` | 运行端到端测试（会产生费用） |
 
-## 11. 动手练习
+## 12. 动手练习
 
 1. 执行 `pnpm agent:try "用 node 写一个打印 1 到 5 的脚本并运行它"`，对照本文第 1 节的 Agent 循环图，看看每一步对应输出里的哪一行。
 2. 试一个会出错的任务，比如 `pnpm agent:try "运行 python3 --version"`（沙箱里没装 Python），观察 `tool-result` 里的 `isError` 和模型怎么应对。
 3. 在 `server/.env` 里把 `ANTHROPIC_AUTH_TOKEN` 改错，再执行一次，看最后输出的 `error` 和 `finish` 事件。
 4. 阅读 `runner/src/translate.test.ts`，看懂每个测试在验证翻译的哪一种情况。
+5. 让 AI 执行一个耗时的命令（比如 `pnpm agent:try "用 Bash 工具执行 sleep 20; echo ok"`），在它运行期间另开一个终端，用 `docker ps` 找到 `vcode-sbx-try-` 开头的容器，执行 `docker exec <容器名> ps -eo pid,ppid,args --forest`，亲眼看看第 3 节里的进程树。
 
 ## 小结
 
@@ -297,6 +376,8 @@ RUN_LLM_TESTS=1 ./node_modules/.bin/vitest run test/agent.e2e.test.ts
 |---|---|
 | Agent 循环 | 思考 → 调用工具 → 看结果 → 再思考，直到完成 |
 | runner | 跑在沙箱里的 AI 进程，工具在沙箱里执行 |
+| 工具由谁执行 | 模型决定调用，claude 子进程负责调度；内置工具它自己执行，自定义工具回调 runner，MCP 工具交给 MCP 服务器 |
+| MCP | 给 AI 接工具的通用标准；stdio 类型跑在沙箱里，http 类型跑在远程，sdk 类型跑在 runner 进程内 |
 | stdin / stdout | 最朴素的进程间通信：请求从输入进，事件从输出出 |
 | JSON Lines | 一行一个 JSON，适合流式传输 |
 | 事件翻译层 | 把 SDK 专属的消息翻译成我们自己的事件，换运行时不影响前后端 |
