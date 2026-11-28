@@ -1,0 +1,25 @@
+# 平台后端镜像。构建上下文是仓库根目录（见 docker-compose.yml）。
+# 分两段：先把 TypeScript 编译成 dist，再只带运行时依赖进最终镜像。
+
+FROM node:22-bookworm-slim AS build
+WORKDIR /app
+# 固定 pnpm 版本：不固定时 corepack 会拉最新版，lockfile 解析规则变化会导致构建失败
+RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
+COPY server/package.json server/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile
+COPY server/tsconfig.json server/tsconfig.build.json ./
+COPY server/src ./src
+RUN pnpm build
+
+FROM node:22-bookworm-slim
+WORKDIR /app
+ENV NODE_ENV=production
+RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
+COPY server/package.json server/pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --prod
+COPY --from=build /app/dist ./dist
+# drizzle 的迁移 SQL 和 _journal.json，启动时执行
+COPY server/drizzle ./drizzle
+EXPOSE 4000
+# 先建表再启动，保证首次部署和升级后表结构都是最新的
+CMD ["sh", "-c", "node dist/migrate.js && node dist/index.js"]

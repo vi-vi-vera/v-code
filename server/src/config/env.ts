@@ -12,6 +12,8 @@ const envSchema = z.object({
   SESSION_STORE_TOKEN_SECRET: z.string().min(32),
   /** 沙箱里访问后端的地址。本地 Docker 沙箱通过 host.docker.internal 访问宿主机 */
   SANDBOX_CALLBACK_BASE_URL: z.url().optional(),
+  /** 容器化部署时，把沙箱容器加入这个 Docker 网络，使它能用服务名访问后端 */
+  SANDBOX_NETWORK: z.string().min(1).optional(),
 })
 
 export type Env = z.infer<typeof envSchema> & { SANDBOX_CALLBACK_BASE_URL: string }

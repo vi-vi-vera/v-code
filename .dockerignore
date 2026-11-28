@@ -1,0 +1,39 @@
+# 平台镜像的构建上下文是仓库根目录；这里用白名单，只允许打包必需文件。
+# 特别注意：任何 .env / 密钥 / 依赖目录都不能进入镜像。
+**
+!server/
+!server/**
+!web/
+!web/**
+!deploy/
+!deploy/**
+
+# 后端：只要源码、构建配置和迁移 SQL
+server/.env
+server/.env.*
+server/node_modules/
+server/dist/
+server/runner/
+server/test/
+server/**/*.test.ts
+server/scripts/
+
+# 前端：只要源码和构建配置
+web/.env
+web/.env.*
+web/node_modules/
+web/dist/
+web/**/*.test.ts
+web/**/*.test.tsx
+
+# 部署目录：nginx 配置要进镜像，脚本和真实配置不要
+deploy/.env
+deploy/.env.*
+deploy/.htpasswd
+deploy/backups/
+deploy/*.sh
+deploy/docker-compose.yml
+
+.git/
+docs/
+**/*.log

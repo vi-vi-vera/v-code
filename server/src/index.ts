@@ -12,7 +12,7 @@ if (existsSync('.env')) {
 
 const env = loadEnv()
 const { db } = createDb(env.DATABASE_URL)
-const sandbox = new DockerSandboxProvider({ image: env.SANDBOX_IMAGE })
+const sandbox = new DockerSandboxProvider({ image: env.SANDBOX_IMAGE, network: env.SANDBOX_NETWORK })
 
 createApp({
   db,

@@ -21,6 +21,8 @@ export type DockerSandboxOptions = {
   memoryBytes?: number
   nanoCpus?: number
   pidsLimit?: number
+  /** 容器化部署时加入的 Docker 网络；不填则用 Docker 默认网络（本地开发） */
+  network?: string
   docker?: Docker
 }
 
@@ -80,9 +82,13 @@ export class DockerSandboxProvider implements SandboxProvider {
         CapDrop: ['ALL'],
         SecurityOpt: ['no-new-privileges'],
         Init: true,
-        // 让容器里能用 host.docker.internal 访问宿主机（runner 回调后端的会话记录接口）
+        // 让容器里能用 host.docker.internal 访问宿主机（本地开发时 runner 回调后端）
         ExtraHosts: ['host.docker.internal:host-gateway'],
       },
+      // 容器化部署时加入平台网络，沙箱就能用 http://server:4000 回调后端
+      ...(this.options.network
+        ? { NetworkingConfig: { EndpointsConfig: { [this.options.network]: {} } } }
+        : {}),
     })
     await container.start()
     return { id: container.id, projectId, status: 'running' }

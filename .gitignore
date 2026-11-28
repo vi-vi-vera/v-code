@@ -2,3 +2,10 @@ node_modules/
 dist/
 .env
 *.log
+
+# 部署用的真实配置、密码文件和备份，一律不进仓库
+deploy/.env
+deploy/.env.*
+!deploy/.env.example
+deploy/.htpasswd
+deploy/backups/

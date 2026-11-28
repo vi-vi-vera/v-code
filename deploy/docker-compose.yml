@@ -1,0 +1,67 @@
+name: vcode
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?在 deploy/.env 里设置 POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?在 deploy/.env 里设置 POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?在 deploy/.env 里设置 POSTGRES_DB}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [vcode-net]
+    restart: unless-stopped
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.server
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      SANDBOX_IMAGE: v-code-sandbox:dev
+      # 沙箱容器加入同一网络，就能用服务名回调后端；不需要把 4000 暴露到宿主机
+      SANDBOX_NETWORK: vcode-net
+      SANDBOX_CALLBACK_BASE_URL: http://server:4000
+    # dockerode 要在宿主机上创建沙箱容器，必须能访问 Docker 守护进程
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [vcode-net]
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.web
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    volumes:
+      - ./.htpasswd:/etc/nginx/.htpasswd:ro
+    depends_on:
+      server:
+        condition: service_healthy
+    networks: [vcode-net]
+    restart: unless-stopped
+
+volumes:
+  pgdata:
+
+networks:
+  vcode-net:
+    name: vcode-net
+    driver: bridge
