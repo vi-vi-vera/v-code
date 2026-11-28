@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存），以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -76,6 +76,7 @@ v-code/
 │       ├── services/api/  调用后端接口，统一解包响应
 │       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown、思考折叠块）
 │       └── utils/       消息展开与合并、工具参数解析、耗时格式化
+├── deploy/              部署：两个镜像、nginx 配置、compose 清单、一键部署与备份脚本
 └── docs/
     ├── learn/           每一步开发涉及的知识点
     ├── model-gateway-research.md  模型网关选型调研
@@ -163,6 +164,17 @@ pnpm typecheck                  # 类型检查
 pnpm build                      # 打包到 dist/
 ```
 
+**3. 一条命令部署（可选）**
+
+```bash
+cd deploy
+cp .env.example .env    # 填入真实配置；这个文件不会提交
+./deploy.sh             # 构建镜像并启动全部容器
+./backup.sh             # 备份数据库
+```
+
+浏览器打开 `http://<机器IP>:8080`，用 `.env` 里的用户名密码登录。需要 Node 之外的 Docker 与 `docker compose` 插件；原理、配置说明和常见坑见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)。
+
 ## 配置
 
 所有配置都通过环境变量传入。
@@ -180,6 +192,7 @@ pnpm build                      # 打包到 dist/
 | `SANDBOX_IMAGE` | 沙箱使用的 Docker 镜像 | v-code-sandbox:dev |
 | `SESSION_STORE_TOKEN_SECRET` | 签发会话记录回调 token 的密钥，至少 32 个字符，必填 | 无 |
 | `SANDBOX_CALLBACK_BASE_URL` | 沙箱里访问后端的地址 | http://host.docker.internal:端口 |
+| `SANDBOX_NETWORK` | 容器化部署时，把沙箱容器加入这个 Docker 网络（部署清单里设为 `vcode-net`） | 空 |
 
 模型网关的选型和接入方式见 [docs/model-gateway-research.md](docs/model-gateway-research.md)。
 
@@ -189,6 +202,8 @@ pnpm build                      # 打包到 dist/
 |---|---|---|
 | `API_PROXY_TARGET` | 开发代理把 `/api` 请求转发到哪里 | http://localhost:4000 |
 | `VITE_API_BASE_URL` | 接口地址前缀。前后端不同源部署时填后端地址；走代理或同源时留空 | 空 |
+
+容器化部署时网页和接口同源（nginx 转发 `/api`），所以 `VITE_API_BASE_URL` 留空。部署用的数据库、模型网关、访问密码等写在 `deploy/.env`（模板见 `deploy/.env.example`，绝不提交）。
 
 ## 路线图
 
@@ -201,7 +216,7 @@ pnpm build                      # 打包到 dist/
   - [x] 6a. 后端：接口与原项目对齐、SSE 流式聊天、消息增量落库、AI 会话记录存数据库（沙箱销毁后仍能续接）
   - [x] 6b. 前端：首页、项目列表与聊天页，接入 Vercel AI SDK `useChat`（流式输出、停止、新对话与历史切换、刷新后历史还在）
   - [x] 6c. 前端：思考折叠块与计时、整轮耗时、Bash / 文件变更 / 浏览 / Todo 工具卡片
-- [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
+- [x] 7. 平台部署：两个镜像 + nginx + docker compose，一条命令起栈；启动时执行迁移、健康检查与自动重启、密码门、数据库备份脚本（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)，操作说明见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)）
 - [ ] 8. 断线续传、取消、版本快照与恢复
 - [ ] 9. 登录（GitHub OAuth）
 - [ ] 之后：文件编辑与预览、版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
