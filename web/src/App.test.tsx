@@ -90,6 +90,8 @@ describe('chat page', () => {
                   threadId: 't1',
                   status: 'completed',
                   error: null,
+                  createdAt: '2026-01-01T00:00:00Z',
+                  finishedAt: '2026-01-01T00:00:12Z',
                   messages: [
                     { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '你好' }], metadata: null, createdAt: '' },
                     { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text: '你好，我在。' }], metadata: null, createdAt: '' },
@@ -115,6 +117,8 @@ describe('chat page', () => {
     await vi.waitFor(() => expect(router.state.location.search).toBe('?threadId=t1'))
     expect(screen.getByText('你好，我在。')).toBeInTheDocument()
     expect(screen.getByText('你好')).toBeInTheDocument()
+    // 重新拉取的会话带起止时间，助手消息末尾显示本轮耗时
+    expect(await screen.findByLabelText('本轮耗时')).toHaveTextContent('12s')
   })
 
   it('auto-sends the homepage prompt once for a brand-new project', async () => {
@@ -148,6 +152,8 @@ describe('chat page', () => {
             threadId: 't1',
             status: running ? 'running' : 'completed',
             error: null,
+            createdAt: '2026-01-01T00:00:00Z',
+            finishedAt: running ? null : '2026-01-01T00:00:05Z',
             messages: [
               { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '数数' }], metadata: null, createdAt: '' },
               { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text }], metadata: null, createdAt: '' },

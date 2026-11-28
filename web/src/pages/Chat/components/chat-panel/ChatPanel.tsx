@@ -1,5 +1,5 @@
 import { Brain } from 'lucide-react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { Conversation, ConversationContent, ConversationScrollButton } from '@/components/ai-elements/conversation'
 import { Message } from '@/components/ai-elements/message'
 import { Shimmer } from '@/components/ai-elements/shimmer'
@@ -15,6 +15,17 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
 
   // 首页输入的第一句话：新项目进来后自动发出（对应源码 ChatPanel 的 initUserMessage effect）。
   // 后端只在“项目还没有任何线程”时给 autoSend=true；前端再按项目去重一次，防止 StrictMode 下重复发送
+  // 后端返回的每轮起止时间 → 本轮耗时；消息通过 metadata.conversationId 找到自己属于哪一轮
+  const durations = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const conversation of session?.conversations ?? []) {
+      if (!conversation.finishedAt) continue
+      const ms = Date.parse(conversation.finishedAt) - Date.parse(conversation.createdAt)
+      if (ms > 0) map.set(conversation.conversationId, ms)
+    }
+    return map
+  }, [session?.conversations])
+
   const processedInitRef = useRef<string | null>(null)
   useEffect(() => {
     if (!session || status !== 'ready' || processedInitRef.current === session.sessionId) return
@@ -37,7 +48,11 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
           )}
           {messages.map((message) => (
             <Message key={message.id} from={message.role}>
-              {message.role === 'user' ? <UserMessage message={message} /> : <AssistantMessage message={message} />}
+              {message.role === 'user' ? (
+                <UserMessage message={message} />
+              ) : (
+                <AssistantMessage message={message} durationMs={durations.get(message.metadata?.conversationId ?? '')} />
+              )}
             </Message>
           ))}
           {isRunning && (

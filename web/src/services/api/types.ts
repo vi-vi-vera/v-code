@@ -55,6 +55,9 @@ export type Conversation = {
   status: 'running' | 'completed' | 'failed' | 'cancelled'
   error: string | null
   messages: PersistedMessage[]
+  /** 整轮起止时间，来自 conversations 表；前端用它显示本轮耗时 */
+  createdAt: string
+  finishedAt: string | null
 }
 
 export type StreamStatus = { hasActiveStream: false } | { hasActiveStream: true; conversationId: string; threadId: string }
