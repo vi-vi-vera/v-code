@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { AgentEvent, AgentRunInput } from '../agent-event.js'
 import type { Db } from '../db/client.js'
 import { conversations, messages, projects, threads } from '../db/schema.js'
@@ -39,10 +39,14 @@ export class ProjectBusyError extends Error {
 
 export class NotFoundError extends Error {}
 
+/** 草稿线程的占位 id：前端点“新对话”后发送时带上它，后端新建线程（与源码 DRAFT_THREAD_ID 一致） */
+export const DRAFT_THREAD_ID = 'new'
+
 export type StartChatParams = {
   userId: string
   projectId: string
-  threadId: string
+  /** 不传：用最近的线程，没有就新建；'new'：新建；其他：指定线程 */
+  threadId?: string
   prompt: string
   model?: string
   traceId: string
@@ -78,11 +82,6 @@ export function createChatService(deps: ChatDeps) {
         .for('update')
       if (!project) throw new NotFoundError('session not found')
 
-      const thread = await tx.query.threads.findFirst({
-        where: and(eq(threads.id, params.threadId), eq(threads.projectId, params.projectId)),
-      })
-      if (!thread) throw new NotFoundError('thread not found')
-
       // 项目级并发检查。running 但不在本进程里的记录，是服务重启前留下的，标记为失败后放行
       const running = await tx
         .select({ id: conversations.id })
@@ -99,6 +98,8 @@ export function createChatService(deps: ChatDeps) {
       const live = running.find((r) => activeRuns.has(r.id))
       if (live) throw new ProjectBusyError(live.id)
 
+      // 并发检查通过后才解析线程，避免 423 时白白建出空线程
+      const thread = await resolveThread(tx, params)
       const previous = await tx.query.conversations.findFirst({ where: eq(conversations.threadId, thread.id) })
       const [conversation] = await tx
         .insert(conversations)
@@ -138,7 +139,13 @@ export function createChatService(deps: ChatDeps) {
     signal: AbortSignal
   }): AsyncIterable<UIChunk> {
     const scope = { projectId: ctx.projectId, threadId: ctx.thread.id }
-    const translator = new UIMessageTranslator(ctx.assistantMessageId, { conversationId: ctx.conversationId, sessionId: ctx.projectId })
+    // start 块带 conversationId/sessionId，finish 块带 conversationId/threadId（与源码一致）；
+    // 草稿线程的前端靠 finish 里的 threadId 把地址栏的 new 换成真实 id
+    const translator = new UIMessageTranslator(
+      ctx.assistantMessageId,
+      { conversationId: ctx.conversationId, sessionId: ctx.projectId },
+      { conversationId: ctx.conversationId, threadId: ctx.thread.id },
+    )
     const writer = createAssistantMessageWriter(db, ctx.assistantMessageId)
     const push = (event: AgentEvent) => {
       const { chunks, parts } = translator.push(event)
@@ -276,6 +283,32 @@ export function createChatService(deps: ChatDeps) {
 }
 
 export type ChatService = ReturnType<typeof createChatService>
+
+type Tx = Parameters<Parameters<Db['transaction']>[0]>[0]
+
+/** 线程排序：最近聊过的在前，从没发过消息的排后面（与源码 listByProjectId 一致；Postgres 的 desc 默认把 null 排最前） */
+export const latestThreadsFirst = [sql`${threads.lastMessageAt} desc nulls last`, desc(threads.updatedAt)]
+
+/** 解析这一轮写入哪个线程（对应源码 ChatThreadResolverService.resolveForWrite） */
+async function resolveThread(tx: Tx, params: StartChatParams) {
+  if (params.threadId && params.threadId !== DRAFT_THREAD_ID) {
+    const thread = await tx.query.threads.findFirst({
+      where: and(eq(threads.id, params.threadId), eq(threads.projectId, params.projectId)),
+    })
+    if (!thread) throw new NotFoundError('thread not found')
+    return thread
+  }
+  if (!params.threadId) {
+    const latest = await tx.query.threads.findFirst({
+      where: eq(threads.projectId, params.projectId),
+      orderBy: latestThreadsFirst,
+    })
+    if (latest) return latest
+  }
+  // 新线程的标题取首条消息的前 80 个字（与源码 generateThreadTitle 一致）
+  const [created] = await tx.insert(threads).values({ projectId: params.projectId, title: params.prompt.trim().slice(0, 80) }).returning()
+  return created!
+}
 
 /** 线程的对话及消息，按时间顺序（对应源码 GET /api/sessions/:id 里的 conversations） */
 export async function listThreadConversations(db: Db, threadId: string) {

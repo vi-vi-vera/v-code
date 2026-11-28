@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { Router, type Response } from 'express'
 import { z } from 'zod'
-import { NotFoundError, ProjectBusyError, type ChatService } from '../agent/chat.js'
+import { DRAFT_THREAD_ID, NotFoundError, ProjectBusyError, type ChatService } from '../agent/chat.js'
 import type { UIChunk } from '../agent/ui-stream.js'
 import { HttpError, parseBody, sendSuccess } from '../http.js'
 
@@ -17,7 +17,8 @@ const UI_STREAM_HEADERS = {
 
 const chatBody = z.object({
   sessionId: z.uuid(),
-  threadId: z.uuid(),
+  /** 不传：用最近的线程（没有就新建）；'new'：新建线程（与源码一致） */
+  threadId: z.union([z.literal(DRAFT_THREAD_ID), z.uuid()]).optional(),
   prompt: z.string().trim().min(1).max(100_000),
   model: z.string().min(1).optional(),
 })

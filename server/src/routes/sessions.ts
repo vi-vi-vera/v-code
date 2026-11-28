@@ -1,15 +1,16 @@
-import { desc, eq } from 'drizzle-orm'
+import { eq } from 'drizzle-orm'
 import { Router } from 'express'
-import { listThreadConversations, type ChatService } from '../agent/chat.js'
+import { latestThreadsFirst, listThreadConversations, type ChatService } from '../agent/chat.js'
 import type { Db } from '../db/client.js'
 import { projects, threads } from '../db/schema.js'
 import { sendSuccess } from '../http.js'
 import type { SandboxProvider } from '../sandbox/types.js'
+import { buildInitialPromptState } from './initial-prompt-state.js'
 import { findOwnProject, formatProject, formatThread } from './projects.js'
 
 /**
  * 会话接口，路径与源码一致（sessionId 就是 projectId）：
- *   GET    /api/sessions/:sessionId?threadId=   项目详情 + 线程列表 + 当前线程的对话和消息 + 流状态
+ *   GET    /api/sessions/:sessionId?threadId=   项目详情 + 首条 prompt 与是否自动发送 + 线程列表 + 当前线程的对话和消息 + 流状态
  *   DELETE /api/sessions/:sessionId             删除项目（连同沙箱）
  *
  * threadId 不传时取最近活跃的线程；传 new 时返回空草稿（源码约定）。
@@ -21,7 +22,7 @@ export function createSessionsRouter(db: Db, sandbox: SandboxProvider, chat: Cha
     const project = await findOwnProject(db, req.userId, req.params.sessionId)
     const chatThreads = await db.query.threads.findMany({
       where: eq(threads.projectId, project.id),
-      orderBy: [desc(threads.lastMessageAt), desc(threads.createdAt)],
+      orderBy: latestThreadsFirst,
     })
     const requested = typeof req.query.threadId === 'string' ? req.query.threadId : undefined
     const isDraft = requested === 'new'
@@ -31,6 +32,14 @@ export function createSessionsRouter(db: Db, sandbox: SandboxProvider, chat: Cha
     const active = chat.activeConversationIn(conversations.map((c) => c.id))
     sendSuccess(res, {
       ...formatProject(project),
+      prompt: project.prompt,
+      initialPromptState: buildInitialPromptState({
+        prompt: project.prompt,
+        explicitThread: !!requested && !isDraft,
+        hasCurrentThread: !!currentThread,
+        chatThreadCount: chatThreads.length,
+        conversationCount: conversations.length,
+      }),
       activeThreadId: currentThread?.id ?? null,
       currentThread: currentThread ? formatThread(currentThread) : null,
       chatThreads: chatThreads.map(formatThread),

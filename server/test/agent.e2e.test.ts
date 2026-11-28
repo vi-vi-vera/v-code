@@ -85,7 +85,7 @@ describe.runIf(enabled)('agent end to end', () => {
     const first = await chat(threadId, 'Create a file named secret.txt whose content is exactly: blue whale. Then reply only "ok".')
     if (first.chunks.some((c) => c.type === 'error')) console.error(JSON.stringify(first.chunks).slice(0, 2000))
     expect(first.status).toBe(200)
-    expect(first.chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'stop' })
+    expect(first.chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop' })
     expect(first.chunks.some((c) => c.type === 'tool-input-available')).toBe(true)
 
     // 会话记录是 runner 在运行中通过 sessionStore 写回来的，不是结束后一次性交的
@@ -113,7 +113,7 @@ describe.runIf(enabled)('agent end to end', () => {
     await sandbox.remove(projectId)
     const second = await chat(threadId, 'What exact content did I ask you to write into secret.txt? Do not read any file; answer from memory with the content only.')
     if (second.chunks.some((c) => c.type === 'error')) console.error(JSON.stringify(second.chunks).slice(0, 2000))
-    expect(second.chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'stop' })
+    expect(second.chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop' })
     expect(second.reply.toLowerCase()).toContain('blue whale')
   }, 300_000)
 })

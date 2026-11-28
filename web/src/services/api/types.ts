@@ -1,0 +1,73 @@
+import type { UIMessage } from 'ai'
+
+/** 后端统一响应格式（与源码 APIResponse 一致） */
+export type APIResponse<T> = { code: number; status: 'success' | 'error'; message?: string; data: T }
+
+/** 请求失败时抛出的错误（与源码 APIError 一致：code 为后端 code 或 TIMEOUT / NETWORK_ERROR / HTTP_ERROR） */
+export class APIError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+    readonly status?: number,
+    readonly details?: unknown,
+  ) {
+    super(message)
+    this.name = 'APIError'
+  }
+}
+
+export type ProjectSummary = {
+  projectId: string
+  sessionId: string
+  name: string
+  isPinned: boolean
+  pinnedAt: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+export type ProjectListResponse = { projects: ProjectSummary[]; count: number; total: number; limit: number; offset: number }
+
+export type ChatThread = {
+  threadId: string
+  title: string
+  status: 'pending' | 'active' | 'archived'
+  lastMessageAt: string | null
+  createdAt: string
+}
+
+/** 消息 metadata：start 块带 conversationId/sessionId，finish 块带 conversationId/threadId */
+export type ChatMessageMetadata = { conversationId?: string; sessionId?: string; threadId?: string; model?: string }
+export type ChatMessage = UIMessage<ChatMessageMetadata>
+
+export type PersistedMessage = {
+  id: string
+  messageId: string
+  role: 'user' | 'assistant'
+  parts: ChatMessage['parts']
+  metadata: ChatMessageMetadata | null
+  createdAt: string
+}
+
+export type Conversation = {
+  conversationId: string
+  threadId: string
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  error: string | null
+  messages: PersistedMessage[]
+}
+
+export type StreamStatus = { hasActiveStream: false } | { hasActiveStream: true; conversationId: string; threadId: string }
+
+export type InitialPromptState = { hasPrompt: boolean; autoSend: boolean; reason: string }
+
+/** GET /api/sessions/:id 的返回（项目即 session） */
+export type Session = ProjectSummary & {
+  prompt: string | null
+  initialPromptState: InitialPromptState
+  activeThreadId: string | null
+  currentThread: ChatThread | null
+  chatThreads: ChatThread[]
+  conversations: Conversation[]
+  streamStatus: StreamStatus
+}

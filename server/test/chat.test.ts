@@ -95,6 +95,21 @@ describe('projects and sessions', () => {
     expect(detail.conversations).toEqual([])
   })
 
+  it('stores the homepage prompt and auto-sends it only for a brand-new project', async () => {
+    const project = (await request(app).post('/api/projects').send({ prompt: '  做一个待办应用  ' })).body.data.project
+    const fresh = await getSession(project.projectId)
+    expect(fresh).toMatchObject({ name: '做一个待办应用', prompt: '做一个待办应用' })
+    expect(fresh.initialPromptState).toEqual({ hasPrompt: true, autoSend: true, reason: 'new_empty_project' })
+
+    // 建出线程之后（无论是否已有对话）都不再自动发送
+    await request(app).post(`/api/projects/${project.projectId}/threads`).send({})
+    expect((await getSession(project.projectId)).initialPromptState).toMatchObject({ autoSend: false, reason: 'active_thread' })
+    expect((await getSession(project.projectId, 'new')).initialPromptState).toMatchObject({ autoSend: false, reason: 'draft_existing_project' })
+
+    const noPrompt = (await request(app).post('/api/projects').send({ name: 'x' })).body.data.project
+    expect((await getSession(noPrompt.projectId)).initialPromptState).toMatchObject({ autoSend: false, reason: 'missing_prompt' })
+  })
+
   it('validates input and hides unknown ids behind 404 with the error envelope', async () => {
     const bad = await request(app).post('/api/projects').send({ name: '  ' })
     expect(bad.status).toBe(400)
@@ -131,7 +146,7 @@ describe('POST /api/agent/sandbox/chat', () => {
     const { done, chunks } = parseSse(res.text)
     expect(done).toBe(true)
     expect(chunks[0]).toMatchObject({ type: 'start', messageMetadata: { sessionId: ids.sessionId } })
-    expect(chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'stop' })
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop', messageMetadata: { threadId: ids.threadId } })
     expect(chunks).toContainEqual({ type: 'tool-output-available', toolCallId: 't1', output: 'a.txt' })
 
     const detail = await getSession(ids.sessionId, ids.threadId)
@@ -251,7 +266,7 @@ describe('POST /api/agent/sandbox/chat', () => {
 
       const { chunks } = parseSse((await chat(ids, '第二句')).text)
       expect(chunks.some((c) => c.type === 'error')).toBe(false)
-      expect(chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'stop' })
+      expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'stop' })
       expect(sandbox.input(1).resumeSessionId).toBe('s1')
       expect(sandbox.input(2).resumeSessionId).toBeUndefined()
       expect(sandbox.input(2).prompt).toContain('<conversation_history>')
@@ -281,7 +296,7 @@ describe('POST /api/agent/sandbox/chat', () => {
       { type: 'finish', reason: 'error' },
     ])
     const { chunks } = parseSse((await chat(ids, 'hi')).text)
-    expect(chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'error' })
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'error' })
     const conv = (await getSession(ids.sessionId)).conversations[0]
     expect(conv).toMatchObject({ status: 'failed', error: '网关超时' })
     expect(conv.messages[1].parts).toEqual([{ type: 'text', text: '写到一半', id: 'b1' }])
@@ -362,6 +377,44 @@ describe('POST /api/agent/sandbox/chat', () => {
     const ids = await createThread()
     expect((await chat(ids, '')).status).toBe(400)
     expect((await request(app).post('/api/agent/sandbox/chat').send({ prompt: 'x' })).status).toBe(400)
+    expect((await chat({ sessionId: ids.sessionId, threadId: 'draft' }, 'x')).status).toBe(400)
     expect((await chat({ sessionId: ids.sessionId, threadId: '00000000-0000-0000-0000-000000000000' }, 'x')).status).toBe(404)
+  })
+
+  describe('thread resolution (same rules as the source resolveForWrite)', () => {
+    async function createProject() {
+      return (await request(app).post('/api/projects').send({ name: 'demo' })).body.data.project.projectId as string
+    }
+    const threadCount = async () => (await db.select().from(threads)).length
+
+    it("threadId 'new' creates a thread titled by the prompt and reports its id in the finish metadata", async () => {
+      const { sessionId, threadId: existing } = await createThread()
+      const { chunks } = parseSse((await chat({ sessionId, threadId: 'new' }, '帮我写一个计数器')).text)
+      const created = chunks.at(-1).messageMetadata.threadId
+      expect(created).toMatch(/^[0-9a-f-]{36}$/)
+      expect(created).not.toBe(existing)
+      const thread = await db.query.threads.findFirst({ where: eq(threads.id, created) })
+      expect(thread?.title).toBe('帮我写一个计数器')
+      expect((await getSession(sessionId)).activeThreadId).toBe(created)
+    })
+
+    it('no threadId creates the first thread, then keeps using the latest one', async () => {
+      const sessionId = await createProject()
+      const first = parseSse((await request(app).post('/api/agent/sandbox/chat').send({ sessionId, prompt: '一' })).text)
+      const second = parseSse((await request(app).post('/api/agent/sandbox/chat').send({ sessionId, prompt: '二' })).text)
+      expect(first.chunks.at(-1).messageMetadata.threadId).toBe(second.chunks.at(-1).messageMetadata.threadId)
+      expect(await threadCount()).toBe(1)
+    })
+
+    it('does not create a thread when the project is busy', async () => {
+      const ids = await createThread()
+      sandbox.delayMs = 100
+      sandbox.scripts.push(successScript)
+      const first = chat(ids, '一').then((r) => r)
+      await new Promise((r) => setTimeout(r, 150))
+      expect((await chat({ sessionId: ids.sessionId, threadId: 'new' }, '二')).status).toBe(423)
+      await first
+      expect(await threadCount()).toBe(1)
+    })
   })
 })

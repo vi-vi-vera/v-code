@@ -9,7 +9,7 @@ import type { AgentEvent } from '../agent-event.js'
  * 与源码保持一致的地方：
  * - 工具 part 用 tool-{工具名} 的写法（流里不带 dynamic，落库 type 为 `tool-Bash` 这种）
  * - 工具输出转成字符串
- * - start 块带 messageMetadata（conversationId、sessionId）
+ * - start 块带 messageMetadata（conversationId、sessionId），finish 块带 messageMetadata（conversationId、threadId）
  */
 
 export type UIChunk =
@@ -22,7 +22,7 @@ export type UIChunk =
   | { type: 'tool-output-available'; toolCallId: string; output: string }
   | { type: 'tool-output-error'; toolCallId: string; errorText: string }
   | { type: 'error'; errorText: string }
-  | { type: 'finish'; finishReason: 'stop' | 'error' }
+  | { type: 'finish'; finishReason: 'stop' | 'error'; messageMetadata?: Record<string, unknown> }
 
 /**
  * 写库用的 part 片段（与源码 runner-event-processor 产出的 messageParts 一致）：
@@ -65,6 +65,7 @@ export class UIMessageTranslator {
   constructor(
     private readonly messageId: string,
     private readonly metadata?: Record<string, unknown>,
+    private readonly finishMetadata?: Record<string, unknown>,
   ) {}
 
   begin(): UIChunk[] {
@@ -126,10 +127,12 @@ export class UIMessageTranslator {
         const failed = event.reason === 'error'
         this.result.status = failed ? 'failed' : 'completed'
         if (failed) this.result.error = this.errors.join('; ') || 'unknown error'
-        return {
-          chunks: [...this.closeBlock(), ...this.closeStep(), { type: 'finish', finishReason: failed ? 'error' : 'stop' }],
-          parts: [],
+        const finish: UIChunk = {
+          type: 'finish',
+          finishReason: failed ? 'error' : 'stop',
+          ...(this.finishMetadata ? { messageMetadata: this.finishMetadata } : {}),
         }
+        return { chunks: [...this.closeBlock(), ...this.closeStep(), finish], parts: [] }
       }
     }
   }

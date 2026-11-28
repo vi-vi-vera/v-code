@@ -39,6 +39,8 @@ export const projects = pgTable('projects', {
     .notNull()
     .references(() => users.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
+  /** 首页输入的第一句话。聊天页据此自动发出第一条消息（对应源码 sessions.prompt） */
+  prompt: text('prompt'),
   pinnedAt: timestamp('pinned_at', { withTimezone: true }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

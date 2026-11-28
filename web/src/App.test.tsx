@@ -1,42 +1,188 @@
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
+import { createMemoryRouter, RouterProvider } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { App } from './App'
+import { routes } from '@/routes/config'
+import type { Session } from '@/services/api/types'
 
-function mockFetch(impl: () => Promise<Response>) {
-  vi.stubGlobal('fetch', vi.fn(impl))
+const ok = (data: unknown) => Response.json({ code: 0, status: 'success', data })
+
+function session(overrides: Partial<Session> = {}): Session {
+  return {
+    projectId: 'p1',
+    sessionId: 'p1',
+    name: '演示项目',
+    isPinned: false,
+    pinnedAt: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    prompt: null,
+    initialPromptState: { hasPrompt: false, autoSend: false, reason: 'missing_prompt' },
+    activeThreadId: null,
+    currentThread: null,
+    chatThreads: [],
+    conversations: [],
+    streamStatus: { hasActiveStream: false },
+    ...overrides,
+  }
 }
 
-function row(label: string) {
-  return within(screen.getByText(label).parentElement!)
+/** 后端 SSE：每条 data: {json}，最后 [DONE] */
+function sse(chunks: unknown[]) {
+  const body = chunks.map((c) => `data: ${JSON.stringify(c)}\n\n`).join('') + 'data: [DONE]\n\n'
+  return new Response(body, { headers: { 'content-type': 'text/event-stream', 'x-vercel-ai-ui-message-stream': 'v1' } })
 }
 
-describe('App', () => {
-  it('shows loading first', () => {
-    mockFetch(() => new Promise(() => {}))
-    render(<App />)
-    expect(row('后端').getByText('检测中…')).toBeInTheDocument()
-  })
+function renderAt(path: string) {
+  const router = createMemoryRouter([{ path: '/', children: routes }], { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
 
-  it('shows both ok when backend and db are healthy', async () => {
-    mockFetch(async () => Response.json({ status: 'ok', db: 'ok' }))
-    render(<App />)
-    expect(await row('后端').findByText('正常')).toBeInTheDocument()
-    expect(row('数据库').getByText('正常')).toBeInTheDocument()
-  })
-
-  it('shows db error when backend returns 503', async () => {
-    mockFetch(async () => Response.json({ status: 'error', db: 'error' }, { status: 503 }))
-    render(<App />)
-    expect(await row('后端').findByText('正常')).toBeInTheDocument()
-    expect(row('数据库').getByText('异常')).toBeInTheDocument()
-  })
-
-  it('shows both error when backend is unreachable', async () => {
-    mockFetch(async () => {
-      throw new TypeError('Failed to fetch')
+describe('homepage', () => {
+  it('creates a project with the prompt and opens its chat page', async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith('/api/projects') && init?.method === 'POST') return ok({ project: session() })
+      if (url.startsWith('/api/projects')) return ok({ projects: [], count: 0, total: 0, limit: 6, offset: 0 })
+      return ok(session())
     })
-    render(<App />)
-    expect(await row('后端').findByText('异常')).toBeInTheDocument()
-    expect(row('数据库').getByText('异常')).toBeInTheDocument()
+    vi.stubGlobal('fetch', fetchMock)
+    const router = renderAt('/')
+
+    const input = screen.getByLabelText('输入消息')
+    fireEvent.change(input, { target: { value: '做一个待办应用' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/code/p1'))
+    const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ prompt: '做一个待办应用' })
+  })
+})
+
+describe('chat page', () => {
+  it('streams a reply in a draft thread, then swaps ?threadId=new for the real id', async () => {
+    const chatBodies: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/agent/sandbox/chat') {
+          chatBodies.push(JSON.parse(String(init?.body)))
+          return sse([
+            { type: 'start', messageId: 'a1', messageMetadata: { conversationId: 'c1', sessionId: 'p1' } },
+            { type: 'start-step' },
+            { type: 'text-start', id: 'b1' },
+            { type: 'text-delta', id: 'b1', delta: '你好，' },
+            { type: 'text-delta', id: 'b1', delta: '我在。' },
+            { type: 'text-end', id: 'b1' },
+            { type: 'finish-step' },
+            { type: 'finish', finishReason: 'stop', messageMetadata: { conversationId: 'c1', threadId: 't1' } },
+          ])
+        }
+        if (url.includes('threadId=t1')) {
+          const thread = { threadId: 't1', title: '你好', status: 'active' as const, lastMessageAt: null, createdAt: '' }
+          return ok(
+            session({
+              activeThreadId: 't1',
+              currentThread: thread,
+              chatThreads: [thread],
+              conversations: [
+                {
+                  conversationId: 'c1',
+                  threadId: 't1',
+                  status: 'completed',
+                  error: null,
+                  messages: [
+                    { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '你好' }], metadata: null, createdAt: '' },
+                    { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text: '你好，我在。' }], metadata: null, createdAt: '' },
+                  ],
+                },
+              ],
+            }),
+          )
+        }
+        return ok(session())
+      }),
+    )
+    const router = renderAt('/code/p1?threadId=new')
+    expect(await screen.findByText('演示项目')).toBeInTheDocument()
+
+    const input = screen.getByLabelText('输入消息')
+    fireEvent.change(input, { target: { value: '你好' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    await screen.findByText('你好，我在。')
+    expect(chatBodies).toEqual([{ sessionId: 'p1', threadId: 'new', prompt: '你好' }])
+    // 结束后拉取落库消息、地址栏换成真实 threadId；chatId 随之变化，消息以落库版本重新渲染
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?threadId=t1'))
+    expect(screen.getByText('你好，我在。')).toBeInTheDocument()
+    expect(screen.getByText('你好')).toBeInTheDocument()
+  })
+
+  it('auto-sends the homepage prompt once for a brand-new project', async () => {
+    const chatBodies: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/agent/sandbox/chat') {
+          chatBodies.push(JSON.parse(String(init?.body)))
+          return sse([{ type: 'start', messageId: 'a1' }, { type: 'finish', finishReason: 'error' }])
+        }
+        return ok(session({ prompt: '做一个待办应用', initialPromptState: { hasPrompt: true, autoSend: true, reason: 'new_empty_project' } }))
+      }),
+    )
+    renderAt('/code/p1')
+    await vi.waitFor(() => expect(chatBodies).toEqual([{ sessionId: 'p1', prompt: '做一个待办应用' }]))
+    expect(await screen.findByText('做一个待办应用')).toBeInTheDocument()
+  })
+
+  it('polls while a previous run is still going after a reload, then settles', async () => {
+    const thread = { threadId: 't1', title: 't', status: 'active' as const, lastMessageAt: null, createdAt: '' }
+    const withAssistant = (text: string, running: boolean) =>
+      session({
+        activeThreadId: 't1',
+        currentThread: thread,
+        chatThreads: [thread],
+        streamStatus: running ? { hasActiveStream: true, conversationId: 'c1', threadId: 't1' } : { hasActiveStream: false },
+        conversations: [
+          {
+            conversationId: 'c1',
+            threadId: 't1',
+            status: running ? 'running' : 'completed',
+            error: null,
+            messages: [
+              { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '数数' }], metadata: null, createdAt: '' },
+              { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text }], metadata: null, createdAt: '' },
+            ],
+          },
+        ],
+      })
+    let calls = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ok(++calls === 1 ? withAssistant('1 2 3', true) : withAssistant('1 2 3 4 5 完', false))),
+    )
+    renderAt('/code/p1')
+
+    expect(await screen.findByText('1 2 3')).toBeInTheDocument()
+    expect(screen.getByLabelText('停止')).toBeInTheDocument()
+    expect(await screen.findByText('1 2 3 4 5 完', {}, { timeout: 4000 })).toBeInTheDocument()
+    await vi.waitFor(() => expect(screen.getByLabelText('发送')).toBeInTheDocument())
+  })
+
+  it('shows a friendly message when the project is busy (423)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (url === '/api/agent/sandbox/chat') {
+          return Response.json({ code: 1, status: 'error', message: 'Session is locked', data: { reason: 'session_locked' } }, { status: 423 })
+        }
+        return ok(session())
+      }),
+    )
+    renderAt('/code/p1')
+    await screen.findByText('演示项目')
+    const input = screen.getByLabelText('输入消息')
+    fireEvent.change(input, { target: { value: 'hi' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('项目里有一轮对话正在运行')
   })
 })

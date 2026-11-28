@@ -15,7 +15,7 @@ import { HttpError, parseBody, sendSuccess } from '../http.js'
 
 const createProjectBody = z.object({
   name: z.string().trim().min(1).max(100).optional(),
-  prompt: z.string().optional(),
+  prompt: z.string().max(100_000).optional(),
 })
 const updateProjectBody = z
   .object({ name: z.string().trim().min(1).max(100).optional(), pinned: z.boolean().optional() })
@@ -70,7 +70,8 @@ export function createProjectsRouter(db: Db) {
   router.post('/', async (req, res) => {
     const body = parseBody(createProjectBody, req.body ?? {})
     const name = body.name || body.prompt?.trim().slice(0, 100) || 'Untitled Project'
-    const [project] = await db.insert(projects).values({ ownerId: req.userId, name }).returning()
+    const prompt = body.prompt?.trim() || null
+    const [project] = await db.insert(projects).values({ ownerId: req.userId, name, prompt }).returning()
     sendSuccess(res, { project: formatProject(project!) }, { status: 201 })
   })
 

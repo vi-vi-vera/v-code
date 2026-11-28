@@ -19,7 +19,7 @@ async function readWithAiSdk(chunks: UIChunk[]) {
 }
 
 function translate(events: AgentEvent[]) {
-  const t = new UIMessageTranslator('msg-1', { conversationId: 'c1' })
+  const t = new UIMessageTranslator('msg-1', { conversationId: 'c1' }, { conversationId: 'c1', threadId: 't1' })
   const chunks: UIChunk[] = [...t.begin()]
   const parts: PartDelta[] = []
   for (const e of events) {
@@ -52,7 +52,8 @@ describe('UIMessageTranslator', () => {
 
     expect(errors).toEqual([])
     expect(message.id).toBe('msg-1')
-    expect(message.metadata).toEqual({ conversationId: 'c1' })
+    // finish 块的 metadata 会被 AI SDK 合并进消息 metadata，前端据此拿到 threadId
+    expect(message.metadata).toEqual({ conversationId: 'c1', threadId: 't1' })
     const types = message.parts.map((p) => p.type)
     expect(types).toEqual(['step-start', 'reasoning', 'text', 'tool-Write', 'step-start', 'tool-Bash', 'step-start', 'text'])
     expect(message.parts[3]).toMatchObject({ toolCallId: 't1', state: 'output-available', input: { file_path: 'a.txt' }, output: 'ok' })
@@ -89,7 +90,7 @@ describe('UIMessageTranslator', () => {
     ])
     expect(t.result).toMatchObject({ status: 'failed', error: '网关超时' })
     expect(chunks).toContainEqual({ type: 'error', errorText: '网关超时' })
-    expect(chunks.at(-1)).toEqual({ type: 'finish', finishReason: 'error' })
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish', finishReason: 'error' })
     // AI SDK 收到 error 块不会中断流，而是交给 onError；前端 useChat 会据此把状态置为 error
     const { errors } = await readWithAiSdk(chunks)
     expect(errors).toEqual(['Error: 网关超时'])
