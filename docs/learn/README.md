@@ -11,5 +11,6 @@
 | 5 | [runner](05-runner.md) | Agent 循环、为什么 runner 在沙箱里、工具由谁执行与 MCP、stdin/stdout 通信与 JSON Lines、事件翻译层、缓冲区拼行、密钥传递、esbuild 与多阶段构建、.dockerignore、模型网关 |
 | 6a | [对话链路（后端）](06a-chat-backend.md) | 接口与源码对齐、统一响应格式、SSE、AI SDK UI 消息流、两层翻译、增量写入与合并、事务与行锁、SDK sessionStore、HMAC token、续接决策与降级 |
 | 6b | [对话链路（前端聊天页）](06b-chat-frontend.md) | 单页应用与路由、请求统一解包、zustand、useChat 与 chatId、一轮对话的生命周期、草稿线程、停止与 423、轮询、首条自动发送、streamdown、自动贴底、输入法、shadcn/ui、前端流式测试 |
+| 6c | [思考过程、耗时与工具卡片](06c-message-cards.md) | UIMessage parts 分发与分组、思考折叠块与前端秒表计时、整轮耗时从会话时间戳计算、Bash/文件变更/浏览合并/Todo 卡片、工具参数协议兼容、增删行生成、与源码的差异 |
 
 后续每完成一步，会在这里追加一篇。

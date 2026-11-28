@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及完整的聊天链路（网页上发消息、AI 回复逐字出现、历史保存）。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -70,12 +70,12 @@ v-code/
 │       ├── main.tsx     把 React 挂到页面上
 │       ├── App.tsx      路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Homepage、Projects、Chat
+│       ├── pages/       页面：Homepage、Projects、Chat（含思考与工具卡片）
 │       ├── hooks/       useAgent：发送、流式接收、停止、轮询
 │       ├── stores/      全局状态（zustand）
 │       ├── services/api/  调用后端接口，统一解包响应
-│       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown 渲染）
-│       └── utils/       消息展开与合并等工具函数
+│       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown、思考折叠块）
+│       └── utils/       消息展开与合并、工具参数解析、耗时格式化
 └── docs/
     ├── learn/           每一步开发涉及的知识点
     ├── model-gateway-research.md  模型网关选型调研
@@ -197,10 +197,10 @@ pnpm build                      # 打包到 dist/
 - [x] 3. 前端骨架：前后端联通
 - [x] 4. 沙箱：用 Docker 创建容器并执行命令
 - [x] 5. runner：在沙箱里运行 AI Agent
-- [ ] 6. 对话链路：流式输出到前端，消息落库
+- [x] 6. 对话链路：流式输出到前端，消息落库
   - [x] 6a. 后端：接口与原项目对齐、SSE 流式聊天、消息增量落库、AI 会话记录存数据库（沙箱销毁后仍能续接）
   - [x] 6b. 前端：首页、项目列表与聊天页，接入 Vercel AI SDK `useChat`（流式输出、停止、新对话与历史切换、刷新后历史还在）
-  - [ ] 6c. 前端：思考过程与工具调用卡片
+  - [x] 6c. 前端：思考折叠块与计时、整轮耗时、Bash / 文件变更 / 浏览 / Todo 工具卡片
 - [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
 - [ ] 8. 断线续传、取消、版本快照与恢复
 - [ ] 9. 登录（GitHub OAuth）

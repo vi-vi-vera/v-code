@@ -329,6 +329,8 @@ if (isComposingRef.current || e.nativeEvent.isComposing) return
 
 助手消息按 `parts` 顺序渲染：`text` 用 Markdown 显示；`reasoning`（思考）和 `tool-*`（工具调用）这一步先各显示一行占位（“已思考”“调用工具 Bash ✓”）；`step-start` 和其他类型不显示。6c 会换成源码那样可以展开的卡片。
 
+> **后续变化**：第 6c 步已完成上面的替换——思考变成带计时的折叠块，工具调用按用途分成 Bash、文件变更、浏览合并、Todo 和通用卡片，并在助手消息末尾显示整轮耗时。详见 [第 6c 步](06c-message-cards.md)。
+
 ## 8. shadcn/ui：复制进项目的组件
 
 对话框、下拉菜单这类组件，要处理很多细节：按 Esc 关闭、焦点不能跑到对话框外面、屏幕阅读器能读出来、点外面关闭……这些叫**可访问性**和**交互行为**，自己写很容易漏。
