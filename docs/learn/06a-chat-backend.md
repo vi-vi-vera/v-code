@@ -62,6 +62,8 @@ data: [DONE]
 | POST | `/api/agent/sandbox/chat` | 发消息 `{sessionId, threadId, prompt}`，SSE 流式返回 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 
+> **后续变化**：第 6b 步接前端时又对齐了源码的三处细节：聊天接口的 `threadId` 改为可选（不传时用最近的线程，传 `new` 时新建线程）；finish 块带上 `messageMetadata`（conversationId、threadId）；新建项目时保存首页的 `prompt`，`GET /api/sessions/:id` 增加返回 `prompt` 和 `initialPromptState`。详见 [第 6b 步第 6 节](06b-chat-frontend.md#6-为配合前端后端做的三处调整)。
+
 ### 为什么既有 projects 又有 sessions
 
 这是从源码继承下来的路径。源码最早只有“会话（session）”的概念，一个 session 就是一个项目；后来才加了 projects。两套叫法并存，所以项目列表在 `/api/projects` 下，进入聊天页却调 `/api/sessions/:id`。

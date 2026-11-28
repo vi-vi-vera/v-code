@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及后端的流式聊天接口。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI，以及完整的聊天链路（网页上发消息、AI 回复逐字出现、历史保存）。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -68,8 +68,14 @@ v-code/
 │   ├── vite.config.ts   开发服务器与代理配置
 │   └── src/
 │       ├── main.tsx     把 React 挂到页面上
-│       ├── App.tsx      首页：显示后端和数据库状态
-│       └── api.ts       调用后端接口
+│       ├── App.tsx      路由与全局提示
+│       ├── routes/      路由表：首页、项目列表、聊天页
+│       ├── pages/       页面：Homepage、Projects、Chat
+│       ├── hooks/       useAgent：发送、流式接收、停止、轮询
+│       ├── stores/      全局状态（zustand）
+│       ├── services/api/  调用后端接口，统一解包响应
+│       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown 渲染）
+│       └── utils/       消息展开与合并等工具函数
 └── docs/
     ├── learn/           每一步开发涉及的知识点
     ├── model-gateway-research.md  模型网关选型调研
@@ -98,13 +104,12 @@ pnpm dev                 # 启动开发服务（端口 4000），改代码后自
 pnpm agent:try "用 node 写一个打印 1 到 5 的脚本并运行它"
 ```
 
-或者通过接口走一遍完整的聊天流程（`-N` 让 curl 边收边打印）：
+或者通过接口走一遍完整的聊天流程（`-N` 让 curl 边收边打印；不传 `threadId` 时后端用最近的线程，没有就新建）：
 
 ```bash
 curl -X POST localhost:4000/api/projects -H 'content-type: application/json' -d '{"name":"demo"}'
-curl -X POST localhost:4000/api/projects/<项目ID>/threads -H 'content-type: application/json' -d '{}'
 curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: application/json' \
-  -d '{"sessionId":"<项目ID>","threadId":"<线程ID>","prompt":"写一个 hello.txt"}'
+  -d '{"sessionId":"<项目ID>","prompt":"写一个 hello.txt"}'
 ```
 
 ### 后端接口
@@ -113,12 +118,12 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先）/ 新建项目 |
+| GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先）/ 新建项目 `{name?, prompt?}`（`prompt` 是首页输入的第一句话，进入聊天页后自动发出） |
 | PATCH | `/api/projects/:projectId` | 改名 `{name}` / 置顶 `{pinned}` |
 | POST | `/api/projects/:projectId/threads` | 新建线程 |
-| GET | `/api/sessions/:sessionId?threadId=` | 项目详情、线程列表、当前线程的对话与消息、流状态 |
+| GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息、流状态；`threadId=new` 返回空草稿 |
 | DELETE | `/api/sessions/:sessionId` | 删除项目（连同沙箱） |
-| POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）；项目里已有一轮在跑时返回 423 |
+| POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
 
@@ -133,7 +138,7 @@ pnpm install
 pnpm dev                 # 启动开发服务（端口 5173）
 ```
 
-浏览器打开 http://localhost:5173 ，看到“后端：正常”“数据库：正常”就说明前后端都跑通了。
+浏览器打开 http://localhost:5173 ，在首页输入一句话（例如“做一个待办清单网页”）并按 Enter：会自动新建项目、进入聊天页、发出这句话，AI 的回复逐字出现。
 如果服务运行在远程机器上，把 `localhost` 换成那台机器的 IP。
 
 前端通过开发代理访问后端：页面请求 `/api/...` 时，Vite 会把请求转发到 `http://localhost:4000`。
@@ -183,6 +188,7 @@ pnpm build                      # 打包到 dist/
 | 变量 | 说明 | 默认值 |
 |---|---|---|
 | `API_PROXY_TARGET` | 开发代理把 `/api` 请求转发到哪里 | http://localhost:4000 |
+| `VITE_API_BASE_URL` | 接口地址前缀。前后端不同源部署时填后端地址；走代理或同源时留空 | 空 |
 
 ## 路线图
 
@@ -193,8 +199,8 @@ pnpm build                      # 打包到 dist/
 - [x] 5. runner：在沙箱里运行 AI Agent
 - [ ] 6. 对话链路：流式输出到前端，消息落库
   - [x] 6a. 后端：接口与原项目对齐、SSE 流式聊天、消息增量落库、AI 会话记录存数据库（沙箱销毁后仍能续接）
-  - [ ] 6b. 前端：项目列表与聊天页，接入 Vercel AI SDK `useChat`
-  - [ ] 6c. 前端：思考过程与工具调用卡片，刷新后恢复历史
+  - [x] 6b. 前端：首页、项目列表与聊天页，接入 Vercel AI SDK `useChat`（流式输出、停止、新对话与历史切换、刷新后历史还在）
+  - [ ] 6c. 前端：思考过程与工具调用卡片
 - [ ] 7. 平台部署：打包成 Docker 镜像，用 docker compose 部署到一台云服务器，线上使用独立的数据库、强密码和备份（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)）
 - [ ] 8. 断线续传、取消、版本快照与恢复
 - [ ] 9. 登录（GitHub OAuth）
