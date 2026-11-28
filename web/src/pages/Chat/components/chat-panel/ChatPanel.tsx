@@ -4,6 +4,7 @@ import { Conversation, ConversationContent, ConversationScrollButton } from '@/c
 import { Message } from '@/components/ai-elements/message'
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { useAgent } from '@/hooks/useAgent'
+import type { Checkpoint, Conversation as ConversationRow } from '@/services/api/types'
 import { ChatInput } from '../chat-input/ChatInput'
 import { AssistantMessage } from '../message/AssistantMessage'
 import { UserMessage } from '../message/UserMessage'
@@ -15,13 +16,16 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
 
   // 首页输入的第一句话：新项目进来后自动发出（对应源码 ChatPanel 的 initUserMessage effect）。
   // 后端只在“项目还没有任何线程”时给 autoSend=true；前端再按项目去重一次，防止 StrictMode 下重复发送
-  // 后端返回的每轮起止时间 → 本轮耗时；消息通过 metadata.conversationId 找到自己属于哪一轮
-  const durations = useMemo(() => {
-    const map = new Map<string, number>()
+  // 每轮的耗时、状态、存档；消息通过 metadata.conversationId 找到自己属于哪一轮
+  const conversationMeta = useMemo(() => {
+    const map = new Map<string, { durationMs?: number; status: ConversationRow['status']; checkpoint: Checkpoint | null }>()
     for (const conversation of session?.conversations ?? []) {
-      if (!conversation.finishedAt) continue
-      const ms = Date.parse(conversation.finishedAt) - Date.parse(conversation.createdAt)
-      if (ms > 0) map.set(conversation.conversationId, ms)
+      const ms = conversation.finishedAt ? Date.parse(conversation.finishedAt) - Date.parse(conversation.createdAt) : 0
+      map.set(conversation.conversationId, {
+        durationMs: ms > 0 ? ms : undefined,
+        status: conversation.status,
+        checkpoint: conversation.checkpoint,
+      })
     }
     return map
   }, [session?.conversations])
@@ -46,15 +50,24 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
           {!isSessionLoading && messages.length === 0 && !isRunning && (
             <p className="py-10 text-center text-sm text-muted-foreground">发一条消息开始吧</p>
           )}
-          {messages.map((message) => (
-            <Message key={message.id} from={message.role}>
-              {message.role === 'user' ? (
-                <UserMessage message={message} />
-              ) : (
-                <AssistantMessage message={message} durationMs={durations.get(message.metadata?.conversationId ?? '')} />
-              )}
-            </Message>
-          ))}
+          {messages.map((message) => {
+            const meta = conversationMeta.get(message.metadata?.conversationId ?? '')
+            return (
+              <Message key={message.id} from={message.role}>
+                {message.role === 'user' ? (
+                  <UserMessage message={message} />
+                ) : (
+                  <AssistantMessage
+                    message={message}
+                    durationMs={meta?.durationMs}
+                    status={meta?.status}
+                    checkpoint={meta?.checkpoint ?? null}
+                    sessionId={sessionId}
+                  />
+                )}
+              </Message>
+            )
+          })}
           {isRunning && (
             <Message from="assistant">
               <div className="flex items-center gap-1.5 text-sm">

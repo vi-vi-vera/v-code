@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存），以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复，以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -23,12 +23,13 @@
                                          │                         └────────────────────┘
                               ┌──────────┼──────────┐
                            PostgreSQL   Redis    S3 / MinIO
-                           (数据)     (断线续传)  (版本快照、部署产物)
+                           (数据)   (后续：续流) (后续：大文件存档)
 ```
 
 - **web**：用户看到的页面，负责聊天、预览、文件、版本、部署等界面
 - **server**：平台后端，负责账号、项目、对话记录，并管理沙箱
 - **runner**：运行在沙箱里的 AI Agent 进程（代码在 `server/runner/`）。它只通过标准输入输出和后端通信，拿不到平台的密钥和数据库
+- **当前只用 PostgreSQL**：刷新续传靠轮询账本、版本存档直接存数据库（20MB 上限）；Redis 与对象存储是规模变大之后的规划
 
 ## 技术栈
 
@@ -37,7 +38,7 @@
 | 前端 | React 19、Vite、react-router 7、zustand、Tailwind CSS 4、shadcn/ui、Vercel AI SDK、Monaco |
 | 后端 | Node.js 22、TypeScript、Express 5、zod、drizzle ORM |
 | AI | Claude Agent SDK（通过中立接口封装，后续可接入其他运行时） |
-| 存储 | PostgreSQL、Redis、S3 兼容存储（本地用 MinIO） |
+| 存储 | PostgreSQL（当前）；Redis、S3 兼容存储为后续规划 |
 | 沙箱 | 本地 Docker（后续支持 OpenSandbox） |
 | 测试 | Vitest、Supertest |
 
@@ -50,14 +51,15 @@ v-code/
 │   │   ├── index.ts     启动入口
 │   │   ├── app.ts       组装中间件和路由
 │   │   ├── agent-event.ts  runner 与后端之间的事件协议
-│   │   ├── agent/       一轮对话的流程：续接决策、启动 runner、转成 UI 消息流、增量落库
+│   │   ├── agent/       一轮对话的流程：续接决策、启动 runner、转成 UI 消息流、增量落库、遗留清理
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义、数据库连接、迁移执行
 │   │   ├── middleware/  请求中间件（目前是临时的本地用户）
 │   │   ├── sandbox/     沙箱接口与 Docker 实现
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
+│   │   ├── version/     每轮结束后的文件存档打包与恢复
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话、聊天、取消
+│   │   └── routes/      接口：项目、会话（含版本恢复）、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -70,8 +72,8 @@ v-code/
 │       ├── main.tsx     把 React 挂到页面上
 │       ├── App.tsx      路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Homepage、Projects、Chat（含思考与工具卡片）
-│       ├── hooks/       useAgent：发送、流式接收、停止、轮询
+│       ├── pages/       页面：Homepage、Projects、Chat（含思考、工具与存档卡片）
+│       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）
 │       ├── services/api/  调用后端接口，统一解包响应
 │       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown、思考折叠块）
@@ -122,8 +124,9 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先）/ 新建项目 `{name?, prompt?}`（`prompt` 是首页输入的第一句话，进入聊天页后自动发出） |
 | PATCH | `/api/projects/:projectId` | 改名 `{name}` / 置顶 `{pinned}` |
 | POST | `/api/projects/:projectId/threads` | 新建线程 |
-| GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息、流状态；`threadId=new` 返回空草稿 |
+| GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息（含每轮 `checkpoint` 存档）、流状态；`threadId=new` 返回空草稿 |
 | DELETE | `/api/sessions/:sessionId` | 删除项目（连同沙箱） |
+| POST | `/api/sessions/:sessionId/versions/:versionId/restore` | 把某一轮的文件存档覆盖写回沙箱（同名文件被覆盖，之后新建的文件保留；项目里有轮次在跑时返回 423） |
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
@@ -217,7 +220,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
   - [x] 6b. 前端：首页、项目列表与聊天页，接入 Vercel AI SDK `useChat`（流式输出、停止、新对话与历史切换、刷新后历史还在）
   - [x] 6c. 前端：思考折叠块与计时、整轮耗时、Bash / 文件变更 / 浏览 / Todo 工具卡片
 - [x] 7. 平台部署：两个镜像 + nginx + docker compose，一条命令起栈；启动时执行迁移、健康检查与自动重启、密码门、数据库备份脚本（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)，操作说明见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)）
-- [ ] 8. 断线续传、取消、版本快照与恢复
+- [x] 8. 断线续传、取消、版本快照与恢复：刷新后后台继续跑并轮询补齐、取消只走一个入口、每轮正常结束生成 `versions` 存档并可覆盖恢复（原理与操作见 [第 8 步学习文档](docs/learn/08-resume-cancel-version.md)）
 - [ ] 9. 登录（GitHub OAuth）
 - [ ] 之后：文件编辑与预览、版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 

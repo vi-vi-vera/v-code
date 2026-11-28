@@ -79,4 +79,24 @@ describe('AssistantMessage', () => {
     render(<AssistantMessage message={message([part({ type: 'text', text: '还在写' })])} />)
     expect(screen.queryByLabelText('本轮耗时')).not.toBeInTheDocument()
   })
+
+  it('有存档时耗时由卡片显示，消息末尾不重复', () => {
+    render(
+      <AssistantMessage
+        message={message([part({ type: 'text', text: '完成' })])}
+        durationMs={65000}
+        checkpoint={{ versionId: 'v1', durationMs: 65000, filesCount: 2, totalSize: 1024, status: 'ready', failureReason: null }}
+        sessionId="s1"
+      />,
+    )
+    expect(screen.getByText('存档')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('本轮耗时')).toHaveLength(1)
+  })
+
+  it('取消和中断的轮次显示状态提示', () => {
+    const { rerender } = render(<AssistantMessage message={message([part({ type: 'text', text: '写到一半' })])} status="cancelled" />)
+    expect(screen.getByText('已取消')).toBeInTheDocument()
+    rerender(<AssistantMessage message={message([part({ type: 'text', text: '写到一半' })])} status="failed" />)
+    expect(screen.getByText('已中断')).toBeInTheDocument()
+  })
 })

@@ -11,7 +11,7 @@ import { reconcilePersistedMessages } from '@/utils/chatMessageReconciliation'
 import { DRAFT_THREAD_ID, flattenConversationMessages } from '@/utils/tools'
 
 const LOCKED_ERROR_MESSAGE = '项目里有一轮对话正在运行，请等它结束或先停止后再发送'
-/** 刷新页面时上一轮还在跑：每隔这么久拉一次进度（断线续传在第 8 步做） */
+/** 刷新页面时上一轮还在跑：每隔这么久把账本里已落库的内容补回屏幕 */
 const ACTIVE_STREAM_POLL_MS = 2000
 
 /** 后端错误响应是 JSON（{code,status,message}），AI SDK 会把响应原文当作 Error.message，这里取出可读的 message */
@@ -130,16 +130,29 @@ export function useAgent(sessionId: string) {
 
   useEffect(() => setChatRunning(isRunning), [isRunning, setChatRunning])
 
-  // 刷新页面时上一轮还在跑：先显示已落库的部分内容，再每 2 秒拉一次，直到这一轮结束
+  // 刷新页面时上一轮还在跑：先显示已落库的部分内容，再每 2 秒把增量补回来。
+  // 用 reconcile 保留本地消息 id，避免整块替换导致消息重新挂载、界面闪烁
   useEffect(() => {
     if (!hasActiveStream || isLocalRunning) return
     const timer = setInterval(() => {
       void refreshSession().then((refreshed) => {
         if (!refreshed || isLocalRunningRef.current) return
-        setMessagesRef.current(flattenConversationMessages(refreshed.conversations))
+        setMessagesRef.current(reconcilePersistedMessages(messagesRef.current, flattenConversationMessages(refreshed.conversations)))
       })
     }, ACTIVE_STREAM_POLL_MS)
     return () => clearInterval(timer)
+  }, [hasActiveStream, isLocalRunning, refreshSession])
+
+  // 一轮从「运行中」变成「已结束」时，再拉一次做最终回填（结束那一刻的落库内容可能还没被轮询到）
+  const hadActiveStreamRef = useRef(hasActiveStream)
+  useEffect(() => {
+    if (hadActiveStreamRef.current && !hasActiveStream && !isLocalRunning) {
+      void refreshSession().then((refreshed) => {
+        if (!refreshed) return
+        setMessagesRef.current(reconcilePersistedMessages(messagesRef.current, flattenConversationMessages(refreshed.conversations)))
+      })
+    }
+    hadActiveStreamRef.current = hasActiveStream
   }, [hasActiveStream, isLocalRunning, refreshSession])
 
   // 发送防抖：3 秒内只认第一次（与源码一致）

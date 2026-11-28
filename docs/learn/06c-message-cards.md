@@ -104,6 +104,8 @@ i += fileGroup.length - 1
 
 **和源码的差异**：源码把耗时挂在 CheckpointCard（版本卡片）上，v-code 暂时挂在助手消息末尾。等第 8 步做版本快照时再挪进卡片。
 
+> **后续变化**：第 8 步已把耗时挪进 `CheckpointCard`，数据来自 `versions.duration_ms`；只有没有 ready 存档的轮次（取消、失败、旧数据）才用这里的 `createdAt/finishedAt` 兜底。详见 [第 8 步](08-resume-cancel-version.md)。
+
 用真实模型验证过的一轮：接口返回 `createdAt=06:45:17.518`、`finishedAt=06:45:21.035`，差 3517ms，页面显示 `4s`。
 
 ## 5. 工具卡片分别长什么样
@@ -161,7 +163,7 @@ pnpm build         # 通过
 | 源码做法 | v-code | 原因 |
 |---|---|---|
 | 思考时长用前端秒表，历史显示 "Thought for N seconds" / "a few seconds" | 同样的秒表，中文标题；历史显示"已思考" | 界面语言统一；后端没存思考时长，这是双方共同的限制 |
-| 整轮耗时挂在 `CheckpointCard`，来自版本记录的 `duration` | 挂在助手消息末尾，来自 `conversations.createdAt/finishedAt` | v-code 的版本快照在第 8 步；后端时间戳本来就在接口里，不改后端、不加迁移 |
+| 整轮耗时挂在 `CheckpointCard`，来自版本记录的 `duration` | 6c 挂在助手消息末尾，来自 `conversations.createdAt/finishedAt`；第 8 步已挪回卡片 | 6c 时版本快照还没做；后端时间戳本来就在接口里，现在作为无存档轮次的兜底 |
 | `FileChangeCard` 用 `@pierre/diffs` 计算 hunk，支持 `apply_patch_call` | 直接按 `Write.content` / `Edit.old_string→new_string` 生成增删行 | 不引新依赖；v-code 的 runner 用的是 Claude SDK 工具，不会发 `apply_patch_call` |
 | 文件卡片点击路径可打开编辑器（`useEditorFileStore`） | 只显示相对路径 | v-code 还没有文件编辑器（后续步骤） |
 | 拆成 `BashToolCard.tsx`、`FileChangeCard.tsx`、`ExplorationGroup.tsx`、`TodoResponse.tsx`、`ToolCall.tsx` 五个文件 | 合成一个 `ToolCards.tsx` | 逻辑体量小，放一起更好读 |

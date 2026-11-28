@@ -11,4 +11,8 @@ export const sessionAPI = {
 
   cancelConversation: (conversationId: string) =>
     request<{ cancelled: boolean }>(`/api/conversations/${conversationId}/cancel`, { method: 'POST' }),
+
+  /** 把某一轮的存档写回沙箱（覆盖同名文件，不清空目录） */
+  restoreVersion: (sessionId: string, versionId: string) =>
+    request<{ restoredFiles: number }>(`/api/sessions/${sessionId}/versions/${versionId}/restore`, { method: 'POST' }),
 }

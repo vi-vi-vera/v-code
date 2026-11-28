@@ -92,6 +92,7 @@ describe('chat page', () => {
                   error: null,
                   createdAt: '2026-01-01T00:00:00Z',
                   finishedAt: '2026-01-01T00:00:12Z',
+                  checkpoint: null,
                   messages: [
                     { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '你好' }], metadata: null, createdAt: '' },
                     { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text: '你好，我在。' }], metadata: null, createdAt: '' },
@@ -154,6 +155,7 @@ describe('chat page', () => {
             error: null,
             createdAt: '2026-01-01T00:00:00Z',
             finishedAt: running ? null : '2026-01-01T00:00:05Z',
+            checkpoint: null,
             messages: [
               { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '数数' }], metadata: null, createdAt: '' },
               { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text }], metadata: null, createdAt: '' },

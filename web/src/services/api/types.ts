@@ -49,15 +49,26 @@ export type PersistedMessage = {
   createdAt: string
 }
 
+/** 一轮正常结束后给沙箱文件拍的存档（对应源码 versions 表 / CheckpointCard） */
+export type Checkpoint = {
+  versionId: string
+  durationMs: number
+  filesCount: number
+  totalSize: number
+  status: 'ready' | 'failed'
+  failureReason: string | null
+}
+
 export type Conversation = {
   conversationId: string
   threadId: string
   status: 'running' | 'completed' | 'failed' | 'cancelled'
   error: string | null
   messages: PersistedMessage[]
-  /** 整轮起止时间，来自 conversations 表；前端用它显示本轮耗时 */
+  /** 整轮起止时间；没有存档时用它兜底显示耗时 */
   createdAt: string
   finishedAt: string | null
+  checkpoint: Checkpoint | null
 }
 
 export type StreamStatus = { hasActiveStream: false } | { hasActiveStream: true; conversationId: string; threadId: string }

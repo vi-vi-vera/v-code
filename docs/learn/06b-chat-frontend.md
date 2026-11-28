@@ -257,6 +257,8 @@ await stopLocalStream()                              // 再断开本地的流
 
 效果是内容一段一段地更新，而不是逐字出现，但不会丢内容，也能停止。
 
+> **后续变化**：当时"刷新会把这一轮标成 cancelled"，轮询常常还没开始补活就已经被砍掉。第 8 步把流的消费与 HTTP 连接解耦（刷新只是少了订阅者，后台继续跑完），轮询改用 `reconcilePersistedMessages` 增量补回以避免闪烁，并在运行 → 结束时最终回填一次。详见 [第 8 步](08-resume-cancel-version.md)。
+
 ### 首页那句话怎么自动发出
 
 ```
@@ -364,7 +366,7 @@ if (isComposingRef.current || e.nativeEvent.isComposing) return
 |---|---|---|---|
 | 页面布局 | 聊天区 + 右侧工作区（预览、文件、Git、部署……） | 只有聊天区 | 工作区属于后续步骤 |
 | 输入框 | 附件、@引用、技能、MCP、模型选择、Prompt 增强、排队发送 | 文字 + 发送/停止 | 后续按需加 |
-| 断线续传 | Redis + resumable-stream | 每 2 秒轮询 | 第 8 步再做 |
+| 断线续传 | Redis + resumable-stream | 每 2 秒轮询 | 第 8 步沿用轮询兜底，见 [08 文档](08-resume-cancel-version.md) |
 | 草稿线程中途停止 | 地址栏留在 `new`，下次发送会再建一个线程 | 停止后换成刚建的线程 | 修复源码的问题 |
 | 登录、埋点、协作、计费 | 有 | 无 | 内部系统耦合，个人项目不需要（登录在第 9 步） |
 | 流光动画 | motion 库 | CSS 动画 | 少一个依赖 |
