@@ -22,6 +22,13 @@
       "when": 1795844504554,
       "tag": "0002_project_prompt",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1795881516532,
+      "tag": "0003_luxuriant_talon",
+      "breakpoints": true
     }
   ]
 }

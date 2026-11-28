@@ -129,6 +129,40 @@ export const messages = pgTable(
  * 作用域（project_id, thread_id）来自签名 token，runner 无法越权读写别的线程。
  * key 的其余部分（claude_project_key / claude_session_id / claude_subpath）由 SDK 决定。
  */
+export const versionStatus = pgEnum('version_status', ['ready', 'failed'])
+
+/**
+ * 一轮对话结束后的文件存档（对应源码 versions 表）。
+ * 源码把 tar.gz 放到对象存储，v-code 先存进数据库（base64 文本），量少时更省事；
+ * 只在一轮正常结束时生成；打包失败时留一条 failed 记录便于界面提示。
+ */
+export const versions = pgTable(
+  'versions',
+  {
+    id: id(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 一轮耗时，源码 versions.duration */
+    durationMs: integer('duration_ms').notNull().default(0),
+    filesCount: integer('files_count').notNull().default(0),
+    /** tar.gz 解压前的总字节数 */
+    totalSize: integer('total_size').notNull().default(0),
+    /** base64 编码的 tar.gz；failed 时为空串 */
+    archive: text('archive').notNull().default(''),
+    status: versionStatus('status').notNull().default('ready'),
+    failureReason: text('failure_reason'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique('versions_conversation_unique').on(t.conversationId),
+    index('idx_versions_project_created').on(t.projectId, t.createdAt),
+  ],
+)
+
 export const claudeSessionEntries = pgTable(
   'claude_session_entries',
   {

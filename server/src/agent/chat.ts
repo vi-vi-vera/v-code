@@ -6,6 +6,7 @@ import { conversations, messages, projects, threads } from '../db/schema.js'
 import type { SandboxProvider } from '../sandbox/types.js'
 import type { SessionStoreRepository } from '../session-store/repository.js'
 import type { SessionStoreTokens } from '../session-store/token.js'
+import { createSnapshot } from '../version/service.js'
 import {
   buildPromptWithHistory,
   isResumeInitializationFailure,
@@ -19,6 +20,8 @@ import { UIMessageTranslator, type UIChunk } from './ui-stream.js'
 
 export const SESSION_STORE_PATH = '/api/agent/sandbox/claude-session-store'
 
+export type SnapshotParams = { conversationId: string; projectId: string; durationMs: number }
+
 export type ChatDeps = {
   db: Db
   sandbox: SandboxProvider
@@ -28,6 +31,8 @@ export type ChatDeps = {
   tokens: SessionStoreTokens
   /** 沙箱里访问后端用的地址，例如 http://host.docker.internal:4000 */
   sandboxCallbackBaseUrl: string
+  /** 一轮正常结束后拍文件存档；测试里替换成空实现，避免额外的沙箱命令干扰断言 */
+  captureSnapshot?: (params: SnapshotParams) => Promise<void>
 }
 
 /** 项目里已有一轮在运行（对应源码 423 session_locked） */
@@ -60,6 +65,7 @@ export type StartedChat = {
 
 export function createChatService(deps: ChatDeps) {
   const { db } = deps
+  const captureSnapshot = deps.captureSnapshot ?? ((params: SnapshotParams) => createSnapshot(db, deps.sandbox, params))
   /** 本进程里正在运行的对话，用于取消，以及识别服务重启后遗留的 running 记录 */
   const activeRuns = new Map<string, AbortController>()
 
@@ -138,6 +144,7 @@ export function createChatService(deps: ChatDeps) {
     hasPreviousConversation: boolean
     signal: AbortSignal
   }): AsyncIterable<UIChunk> {
+    const startedAt = Date.now()
     const scope = { projectId: ctx.projectId, threadId: ctx.thread.id }
     // start 块带 conversationId/sessionId，finish 块带 conversationId/threadId（与源码一致）；
     // 草稿线程的前端靠 finish 里的 threadId 把地址栏的 new 换成真实 id
@@ -207,9 +214,10 @@ export function createChatService(deps: ChatDeps) {
       yield* push({ type: 'error', message: err instanceof Error ? err.message : String(err) })
       yield* push({ type: 'finish', reason: 'error' })
     } finally {
-      activeRuns.delete(ctx.conversationId)
       await writer.flush()
-      await finalize(ctx, translator)
+      await finalize(ctx, translator, startedAt)
+      // 快照写完再解除「运行中」，这样前端最后一轮轮询能拿到带存档的会话
+      activeRuns.delete(ctx.conversationId)
     }
   }
 
@@ -219,8 +227,9 @@ export function createChatService(deps: ChatDeps) {
   }
 
   async function finalize(
-    ctx: { conversationId: string; assistantMessageId: string; thread: typeof threads.$inferSelect; signal: AbortSignal },
+    ctx: { conversationId: string; assistantMessageId: string; projectId: string; thread: typeof threads.$inferSelect; signal: AbortSignal },
     translator: UIMessageTranslator,
+    startedAt: number,
   ) {
     const { result } = translator
     const status = ctx.signal.aborted ? 'cancelled' : result.status
@@ -248,6 +257,15 @@ export function createChatService(deps: ChatDeps) {
         .set({ lastMessageAt: new Date(), ...(result.sessionId ? { providerThreadId: result.sessionId } : {}) })
         .where(eq(threads.id, ctx.thread.id))
     })
+
+    // 只有正常结束才拍存档；取消 / 失败不建版本（源码会先建 pending 再标 failed，这里简化）
+    if (status === 'completed') {
+      await captureSnapshot({
+        conversationId: ctx.conversationId,
+        projectId: ctx.projectId,
+        durationMs: Date.now() - startedAt,
+      })
+    }
   }
 
   /** 取消一轮对话（对应源码 POST /api/conversations/:id/cancel） */

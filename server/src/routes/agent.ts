@@ -34,17 +34,10 @@ export function createAgentRouter(chat: ChatService) {
     const body = parseBody(chatBody, req.body)
     const traceId = randomUUID()
 
-    // 客户端断开（关掉页面、点了停止）时取消这一轮
-    const controller = new AbortController()
-    res.on('close', () => {
-      if (!res.writableFinished) controller.abort()
-    })
-
     let started
     try {
       started = await chat.start(
         { userId: req.userId, projectId: body.sessionId, threadId: body.threadId, prompt: body.prompt, model: body.model, traceId },
-        controller.signal,
       )
     } catch (err) {
       if (err instanceof ProjectBusyError) {
@@ -56,8 +49,18 @@ export function createAgentRouter(chat: ChatService) {
 
     res.writeHead(200, { ...UI_STREAM_HEADERS, 'x-trace-id': traceId, 'x-conversation-id': started.conversationId })
     res.flushHeaders()
-    for await (const chunk of started.chunks) writeSse(res, chunk)
-    if (!res.destroyed) res.end('data: [DONE]\n\n')
+
+    // 流的消费与 HTTP 连接解耦（对应源码 streamManager）：刷新页面 / 关掉标签页只是少了订阅者，
+    // 后台这一轮继续跑完并落库，前端刷新后靠 streamStatus + 轮询把内容补回屏幕。
+    // 真正取消只走 POST /api/conversations/:id/cancel（useAgent.stop 会先调它）。
+    void (async () => {
+      try {
+        for await (const chunk of started.chunks) writeSse(res, chunk)
+        if (!res.destroyed) res.end('data: [DONE]\n\n')
+      } catch (err) {
+        console.error('[agent] stream failed', err)
+      }
+    })()
   })
 
   return router

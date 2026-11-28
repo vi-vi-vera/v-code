@@ -64,6 +64,8 @@ export function chatDeps(db: Db, sandbox: SandboxProvider): ChatDeps {
     sessionStore: createSessionStoreRepository(db),
     tokens: createSessionStoreTokens(TEST_TOKEN_SECRET),
     sandboxCallbackBaseUrl: 'http://host.docker.internal:4000',
+    // 存档服务在 version.test.ts 里单独测；这里不拍，免得额外 exec 打乱脚本与调用序号
+    captureSnapshot: async () => {},
   }
 }
 

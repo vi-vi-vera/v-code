@@ -337,7 +337,7 @@ describe('POST /api/agent/sandbox/chat', () => {
     expect(stale).toMatchObject({ status: 'failed', error: 'interrupted: server restarted' })
   })
 
-  it('cancels the run when the client disconnects', async () => {
+  it('does not cancel the run when the client disconnects', async () => {
     const ids = await createThread()
     sandbox.delayMs = 200
     sandbox.scripts.push(successScript)
@@ -352,8 +352,9 @@ describe('POST /api/agent/sandbox/chat', () => {
       if (status !== 'running') break
       await new Promise((r) => setTimeout(r, 100))
     }
-    expect(status).toBe('cancelled')
-    expect(sandbox.execCalls[0]!.options!.signal!.aborted).toBe(true)
+    // 刷新页面只是少了订阅者：后台继续跑完，只有 cancel 接口会 abort 这一轮
+    expect(status).toBe('completed')
+    expect(sandbox.execCalls[0]!.options!.signal!.aborted).toBe(false)
   })
 
   it('cancels via POST /api/conversations/:id/cancel', async () => {

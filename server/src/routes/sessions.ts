@@ -1,9 +1,10 @@
-import { eq } from 'drizzle-orm'
+import { and, eq, inArray } from 'drizzle-orm'
 import { Router } from 'express'
 import { latestThreadsFirst, listThreadConversations, type ChatService } from '../agent/chat.js'
 import type { Db } from '../db/client.js'
-import { projects, threads } from '../db/schema.js'
-import { sendSuccess } from '../http.js'
+import { conversations as conversationsTable, projects, threads, versions } from '../db/schema.js'
+import { HttpError, sendSuccess } from '../http.js'
+import { restoreSnapshot } from '../version/service.js'
 import type { SandboxProvider } from '../sandbox/types.js'
 import { buildInitialPromptState } from './initial-prompt-state.js'
 import { findOwnProject, formatProject, formatThread } from './projects.js'
@@ -27,7 +28,25 @@ export function createSessionsRouter(db: Db, sandbox: SandboxProvider, chat: Cha
     const requested = typeof req.query.threadId === 'string' ? req.query.threadId : undefined
     const isDraft = requested === 'new'
     const currentThread = isDraft ? null : (chatThreads.find((t) => t.id === requested) ?? (requested ? null : chatThreads[0] ?? null))
-    const conversations = currentThread ? await listThreadConversations(db, currentThread.id) : []
+    const conversationRows = currentThread ? await listThreadConversations(db, currentThread.id) : []
+    const versionRows =
+      conversationRows.length > 0
+        ? await db.select().from(versions).where(inArray(versions.conversationId, conversationRows.map((c) => c.id)))
+        : []
+    const checkpoints = new Map(
+      versionRows.map((v) => [
+        v.conversationId,
+        {
+          versionId: v.id,
+          durationMs: v.durationMs,
+          filesCount: v.filesCount,
+          totalSize: v.totalSize,
+          status: v.status,
+          failureReason: v.failureReason,
+        },
+      ]),
+    )
+    const conversations = conversationRows.map((c) => ({ ...c, checkpoint: checkpoints.get(c.id) ?? null }))
 
     const active = chat.activeConversationIn(conversations.map((c) => c.id))
     sendSuccess(res, {
@@ -46,6 +65,25 @@ export function createSessionsRouter(db: Db, sandbox: SandboxProvider, chat: Cha
       conversations,
       streamStatus: active ? { hasActiveStream: true, conversationId: active, threadId: currentThread!.id } : { hasActiveStream: false },
     })
+  })
+
+  /** POST /api/sessions/:sessionId/versions/:versionId/restore：把某一轮的文件存档写回沙箱 */
+  router.post('/:sessionId/versions/:versionId/restore', async (req, res) => {
+    const project = await findOwnProject(db, req.userId, req.params.sessionId)
+    const running = await db
+      .select({ id: conversationsTable.id })
+      .from(conversationsTable)
+      .innerJoin(threads, eq(conversationsTable.threadId, threads.id))
+      .where(and(eq(threads.projectId, project.id), eq(conversationsTable.status, 'running')))
+    // 恢复会覆盖文件，只拒绝「本进程里真的在跑」的轮次（服务重启遗留的 running 不算）
+    if (chat.activeConversationIn(running.map((r) => r.id))) {
+      throw new HttpError(423, '项目里有一轮对话正在运行，请等它结束或先停止后再恢复')
+    }
+    try {
+      sendSuccess(res, await restoreSnapshot(db, sandbox, { projectId: project.id, versionId: req.params.versionId }))
+    } catch (err) {
+      throw new HttpError(400, err instanceof Error ? err.message : String(err))
+    }
   })
 
   router.delete('/:sessionId', async (req, res) => {
