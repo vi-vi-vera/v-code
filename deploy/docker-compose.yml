@@ -50,8 +50,6 @@ services:
       dockerfile: deploy/Dockerfile.web
     ports:
       - "${WEB_PORT:-8080}:80"
-    volumes:
-      - ./.htpasswd:/etc/nginx/.htpasswd:ro
     depends_on:
       server:
         condition: service_healthy

@@ -29,6 +29,21 @@ export const users = pgTable('users', {
   createdAt: createdAt(),
 })
 
+/** 登录会话：cookie 里只放随机 token，库里存哈希；服务端可随时吊销 */
+export const authSessions = pgTable(
+  'auth_sessions',
+  {
+    id: id(),
+    tokenHash: text('token_hash').notNull(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique('auth_sessions_token_hash_unique').on(t.tokenHash)],
+)
+
 /**
  * 项目。对应源码里的 sessions + projects（源码两套并存，这里只保留一张）。
  * 对外接口里的 sessionId 就是这里的 id。

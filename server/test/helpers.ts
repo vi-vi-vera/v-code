@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatDeps } from '../src/agent/chat.js'
+import type { AuthService } from '../src/auth/service.js'
 import type { Db } from '../src/db/client.js'
 import type { ExecChunk, ExecOptions, SandboxProvider } from '../src/sandbox/types.js'
 import { createSessionStoreRepository } from '../src/session-store/repository.js'
@@ -55,10 +56,11 @@ export class FakeSandbox implements SandboxProvider {
   }
 }
 
-export function chatDeps(db: Db, sandbox: SandboxProvider): ChatDeps {
+export function chatDeps(db: Db, sandbox: SandboxProvider, auth?: AuthService): ChatDeps {
   return {
     db,
     sandbox,
+    auth,
     gateway: { baseUrl: 'https://gateway.example', authToken: 'test-token' },
     model: 'test-model',
     sessionStore: createSessionStoreRepository(db),

@@ -14,6 +14,11 @@ const envSchema = z.object({
   SANDBOX_CALLBACK_BASE_URL: z.url().optional(),
   /** 容器化部署时，把沙箱容器加入这个 Docker 网络，使它能用服务名访问后端 */
   SANDBOX_NETWORK: z.string().min(1).optional(),
+  /** GitHub OAuth App 凭据；两个都填才启用登录 */
+  GITHUB_CLIENT_ID: z.string().min(1).optional(),
+  GITHUB_CLIENT_SECRET: z.string().min(1).optional(),
+  /** 站点对外根地址，用来拼 OAuth 回调；不填按请求 Host 推导 */
+  APP_BASE_URL: z.url().optional(),
 })
 
 export type Env = z.infer<typeof envSchema> & { SANDBOX_CALLBACK_BASE_URL: string }

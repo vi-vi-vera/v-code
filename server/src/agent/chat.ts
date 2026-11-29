@@ -6,6 +6,7 @@ import { conversations, messages, projects, threads } from '../db/schema.js'
 import type { SandboxProvider } from '../sandbox/types.js'
 import type { SessionStoreRepository } from '../session-store/repository.js'
 import type { SessionStoreTokens } from '../session-store/token.js'
+import type { AuthService } from '../auth/service.js'
 import { createSnapshot } from '../version/service.js'
 import {
   buildPromptWithHistory,
@@ -25,6 +26,8 @@ export type SnapshotParams = { conversationId: string; projectId: string; durati
 export type ChatDeps = {
   db: Db
   sandbox: SandboxProvider
+  /** 有值时启用 GitHub 登录与会话鉴权；缺省（测试）仍用本地占位用户 */
+  auth?: AuthService
   gateway: ModelGatewayEnv
   model: string
   sessionStore: SessionStoreRepository

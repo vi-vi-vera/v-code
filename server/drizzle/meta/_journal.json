@@ -29,6 +29,13 @@
       "when": 1795881516532,
       "tag": "0003_luxuriant_talon",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1795966371071,
+      "tag": "0004_condemned_hellion",
+      "breakpoints": true
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { recoverStaleRuns } from './agent/recovery.js'
 import { createApp } from './app.js'
+import { createAuthService } from './auth/service.js'
 import { loadEnv } from './config/env.js'
 import { createDb } from './db/client.js'
 import { DockerSandboxProvider } from './sandbox/docker.js'
@@ -18,9 +19,21 @@ const sandbox = new DockerSandboxProvider({ image: env.SANDBOX_IMAGE, network: e
 // 上次进程遗留的 running 轮次：标失败并停掉沙箱里残留的 runner（失败不影响服务启动）
 void recoverStaleRuns(db, sandbox).catch((err) => console.error('[startup] recover stale runs failed', err))
 
+const auth =
+  env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET
+    ? createAuthService({
+        db,
+        clientId: env.GITHUB_CLIENT_ID,
+        clientSecret: env.GITHUB_CLIENT_SECRET,
+        appBaseUrl: env.APP_BASE_URL,
+      })
+    : undefined
+if (!auth) console.warn('[auth] 未配置完整的 GitHub OAuth 凭据，仍使用本地占位用户')
+
 createApp({
   db,
   sandbox,
+  auth,
   gateway: { baseUrl: env.ANTHROPIC_BASE_URL, authToken: env.ANTHROPIC_AUTH_TOKEN },
   model: env.ANTHROPIC_MODEL,
   sessionStore: createSessionStoreRepository(db),

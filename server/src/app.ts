@@ -21,7 +21,13 @@ export function createApp(deps: ChatDeps) {
   // 沙箱回调接口：身份由 token 决定，不经过用户中间件
   app.use(SESSION_STORE_PATH, createSessionStoreRouter(deps.sessionStore, deps.tokens))
 
-  app.use('/api', localUser(deps.db))
+  if (deps.auth) {
+    // 登录相关接口自己判断身份，其余 /api 接口都要带会话 cookie
+    app.use('/api/auth', deps.auth.router)
+    app.use('/api', deps.auth.middleware)
+  } else {
+    app.use('/api', localUser(deps.db))
+  }
   app.use('/api/projects', createProjectsRouter(deps.db))
   app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))
   app.use('/api/agent', createAgentRouter(chat))
