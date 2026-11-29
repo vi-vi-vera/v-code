@@ -2,6 +2,7 @@ import { ArrowLeft, Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { toast } from 'sonner'
+import { UserMenu } from '@/components/UserMenu'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -108,6 +109,9 @@ export function ProjectsPage() {
         </Button>
         <h1 className="text-xl font-semibold">全部项目</h1>
         <span className="text-sm text-muted-foreground">{total}</span>
+        <div className="ml-auto">
+          <UserMenu />
+        </div>
       </div>
 
       {!loading && projects.length === 0 && <p className="text-sm text-muted-foreground">还没有项目，去首页新建一个吧</p>}

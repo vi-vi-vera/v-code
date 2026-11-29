@@ -1,4 +1,4 @@
-import { APIError, type APIResponse } from './types'
+import { APIError, UNAUTHORIZED_EVENT, type APIResponse } from './types'
 
 /** API 地址前缀。开发时走 Vite 代理（同源），所以默认为空 */
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? ''
@@ -32,6 +32,8 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
       method: options.method ?? 'GET',
       headers: options.body !== undefined ? { 'content-type': 'application/json' } : undefined,
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      // 同源时默认就会带 cookie；配了跨域 API 地址时这一句也必须保留
+      credentials: 'include',
       signal: controller.signal,
     })
   } catch (err) {
@@ -39,6 +41,11 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
     throw new APIError(err instanceof Error ? err.message : String(err), 'NETWORK_ERROR')
   } finally {
     clearTimeout(timer)
+  }
+
+  // 会话失效：广播事件让 App 切回登录页。/api/auth/* 自己处理 401，避免死循环
+  if (response.status === 401 && !path.startsWith('/api/auth/')) {
+    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
   }
 
   if (!response.headers.get('content-type')?.includes('application/json')) {

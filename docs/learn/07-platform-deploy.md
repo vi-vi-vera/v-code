@@ -178,3 +178,5 @@ docker compose down             # 停掉（数据还在卷里；先删沙箱容�
 ## 小结
 
 这一步没动业务逻辑，只是给项目加了一层"搬家用的包装"：三个盒子、一张清单、一个前台、一条内部通道、一个大门密码和一份备份办法。最难的地方不是打包，而是让**由后台现场创建的沙箱容器**也能找到后台——用固定名字的 compose 网络解决了，所以对外只开一个 8080 端口。下一步是第 8 步：断线续传、取消与版本快照。
+
+> **后续变化（第 9 步）**：临时密码门（Basic Auth + `.htpasswd`）已被 GitHub 登录取代：`deploy/nginx/default.conf` 删掉 `auth_basic`，`deploy.sh` 不再生成密码文件，`deploy/docker-compose.yml` 不再挂载 `.htpasswd`，`deploy/.env.example` 里的 `WEB_USER/WEB_PASSWORD` 换成 `GITHUB_CLIENT_ID/SECRET`。另外 nginx 的 `proxy_set_header Host` 从 `$host` 改成 `$http_host`——`$host` 不含端口，后端按 Host 拼 OAuth 回调地址时会丢掉 `:8080`。详见 [第 9 步](09-github-login.md)。

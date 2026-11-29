@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { agentAPI } from '@/services/api/agentAPI'
 import { sessionAPI } from '@/services/api/sessionAPI'
-import type { ChatMessage } from '@/services/api/types'
+import { UNAUTHORIZED_EVENT, type ChatMessage } from '@/services/api/types'
 import { useSessionStore } from '@/stores/sessionStore'
 import { reconcilePersistedMessages } from '@/utils/chatMessageReconciliation'
 import { DRAFT_THREAD_ID, flattenConversationMessages } from '@/utils/tools'
@@ -65,8 +65,9 @@ export function useAgent(sessionId: string) {
 
   // 拦截 423：记下“项目忙”，onError 里给出友好提示（对应源码 customFetch）
   const customFetch = useCallback<typeof fetch>(async (input, init) => {
-    const response = await fetch(input, init)
+    const response = await fetch(input, { ...init, credentials: 'include' })
     lockedRef.current = response.status === 423
+    if (response.status === 401) window.dispatchEvent(new Event(UNAUTHORIZED_EVENT))
     return response
   }, [])
 

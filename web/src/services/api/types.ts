@@ -16,6 +16,12 @@ export class APIError extends Error {
   }
 }
 
+/** 任意接口返回 401 时广播这个事件，让 App 切回登录页 */
+export const UNAUTHORIZED_EVENT = 'vcode:unauthorized'
+
+/** 当前登录用户（GitHub 的 id 存在后端，前端只拿展示用的字段） */
+export type AuthUser = { id: string; name: string; avatarUrl: string | null }
+
 export type ProjectSummary = {
   projectId: string
   sessionId: string

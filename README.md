@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复，以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复、GitHub 登录与会话鉴权，以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -52,9 +52,10 @@ v-code/
 │   │   ├── app.ts       组装中间件和路由
 │   │   ├── agent-event.ts  runner 与后端之间的事件协议
 │   │   ├── agent/       一轮对话的流程：续接决策、启动 runner、转成 UI 消息流、增量落库、遗留清理
+│   │   ├── auth/        GitHub OAuth 登录、会话表读写、requireAuth 中间件
 │   │   ├── config/      环境变量读取与校验
-│   │   ├── db/          表结构定义、数据库连接、迁移执行
-│   │   ├── middleware/  请求中间件（目前是临时的本地用户）
+│   │   ├── db/          表结构定义（含 auth_sessions）、数据库连接、迁移执行
+│   │   ├── middleware/  未启用登录时的本地占位用户（测试与离线开发）
 │   │   ├── sandbox/     沙箱接口与 Docker 实现
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
 │   │   ├── version/     每轮结束后的文件存档打包与恢复
@@ -70,13 +71,13 @@ v-code/
 │   ├── vite.config.ts   开发服务器与代理配置
 │   └── src/
 │       ├── main.tsx     把 React 挂到页面上
-│       ├── App.tsx      路由与全局提示
+│       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Homepage、Projects、Chat（含思考、工具与存档卡片）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具与存档卡片）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
-│       ├── stores/      全局状态（zustand）
+│       ├── stores/      全局状态（zustand）：会话、登录用户
 │       ├── services/api/  调用后端接口，统一解包响应
-│       ├── components/  ui（shadcn/ui）与 ai-elements（消息列表、Markdown、思考折叠块）
+│       ├── components/  ui、ai-elements、UserMenu（当前用户与退出）
 │       └── utils/       消息展开与合并、工具参数解析、耗时格式化
 ├── deploy/              部署：两个镜像、nginx 配置、compose 清单、一键部署与备份脚本
 └── docs/
@@ -93,7 +94,7 @@ v-code/
 
 ```bash
 cd server
-cp .env.example .env     # 复制配置模板，填入模型网关的地址和 key，以及 token 密钥
+cp .env.example .env     # 填入模型网关地址/key、token 密钥；要登录再填 GitHub OAuth 的 Client ID/Secret
 pnpm install             # 安装依赖
 pnpm db:up               # 用 Docker 启动本地 PostgreSQL（端口 5433）
 pnpm db:migrate          # 建表
@@ -130,6 +131,12 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
+| GET | `/api/auth/github` | 生成 state 后 302 跳到 GitHub 授权页 |
+| GET | `/api/auth/github/callback` | 校验 state、用 code 换 token、建/更新用户并发会话 cookie，跳回首页 |
+| GET | `/api/auth/me` | 返回当前用户；未登录 401 |
+| POST | `/api/auth/logout` | 删除服务端会话并清 cookie |
+
+除白名单（`/api/health`、沙箱回调、`/api/auth/*`）外，所有 `/api` 接口都要带登录后的会话 cookie，未登录返回 401。
 
 普通接口统一返回 `{ code: 0, status: 'success', data }`，失败返回 `{ code: 1, status: 'error', message }`。
 登录功能完成之前，所有请求都视为同一个本地用户。
@@ -176,7 +183,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 ./backup.sh             # 备份数据库
 ```
 
-浏览器打开 `http://<机器IP>:8080`，用 `.env` 里的用户名密码登录。需要 Node 之外的 Docker 与 `docker compose` 插件；原理、配置说明和常见坑见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)。
+浏览器打开 `http://<机器IP>:8080`，用 GitHub 账号登录（第 7 步的临时密码门已移除）。需要在 GitHub OAuth App 里把回调地址填成 `http://<机器IP>:8080/api/auth/github/callback`；需要 Docker 与 `docker compose` 插件。原理与常见坑见 [第 7 步学习文档](docs/learn/07-platform-deploy.md) 与 [第 9 步学习文档](docs/learn/09-github-login.md)。
 
 ## 配置
 
@@ -196,6 +203,9 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 | `SESSION_STORE_TOKEN_SECRET` | 签发会话记录回调 token 的密钥，至少 32 个字符，必填 | 无 |
 | `SANDBOX_CALLBACK_BASE_URL` | 沙箱里访问后端的地址 | http://host.docker.internal:端口 |
 | `SANDBOX_NETWORK` | 容器化部署时，把沙箱容器加入这个 Docker 网络（部署清单里设为 `vcode-net`） | 空 |
+| `GITHUB_CLIENT_ID` | GitHub OAuth App 的 Client ID；与 Secret 同时填写才启用登录 | 空（用本地占位用户） |
+| `GITHUB_CLIENT_SECRET` | GitHub OAuth App 的 Client Secret，绝不提交 | 空 |
+| `APP_BASE_URL` | 站点对外根地址，用来拼 OAuth 回调；不填按请求 Host 推导 | 按请求推导 |
 
 模型网关的选型和接入方式见 [docs/model-gateway-research.md](docs/model-gateway-research.md)。
 
@@ -206,7 +216,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 | `API_PROXY_TARGET` | 开发代理把 `/api` 请求转发到哪里 | http://localhost:4000 |
 | `VITE_API_BASE_URL` | 接口地址前缀。前后端不同源部署时填后端地址；走代理或同源时留空 | 空 |
 
-容器化部署时网页和接口同源（nginx 转发 `/api`），所以 `VITE_API_BASE_URL` 留空。部署用的数据库、模型网关、访问密码等写在 `deploy/.env`（模板见 `deploy/.env.example`，绝不提交）。
+容器化部署时网页和接口同源（nginx 转发 `/api`），所以 `VITE_API_BASE_URL` 留空。部署用的数据库、模型网关、GitHub OAuth 凭据等写在 `deploy/.env`（模板见 `deploy/.env.example`，绝不提交）。
 
 ## 路线图
 
@@ -219,9 +229,9 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
   - [x] 6a. 后端：接口与原项目对齐、SSE 流式聊天、消息增量落库、AI 会话记录存数据库（沙箱销毁后仍能续接）
   - [x] 6b. 前端：首页、项目列表与聊天页，接入 Vercel AI SDK `useChat`（流式输出、停止、新对话与历史切换、刷新后历史还在）
   - [x] 6c. 前端：思考折叠块与计时、整轮耗时、Bash / 文件变更 / 浏览 / Todo 工具卡片
-- [x] 7. 平台部署：两个镜像 + nginx + docker compose，一条命令起栈；启动时执行迁移、健康检查与自动重启、密码门、数据库备份脚本（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)，操作说明见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)）
+- [x] 7. 平台部署：两个镜像 + nginx + docker compose，一条命令起栈；启动时执行迁移、健康检查与自动重启、当时的临时密码门（第 9 步已移除）、数据库备份脚本（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)，操作说明见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)）
 - [x] 8. 断线续传、取消、版本快照与恢复：刷新后后台继续跑并轮询补齐、取消只走一个入口、每轮正常结束生成 `versions` 存档并可覆盖恢复（原理与操作见 [第 8 步学习文档](docs/learn/08-resume-cancel-version.md)）
-- [ ] 9. 登录（GitHub OAuth）
+- [x] 9. 登录（GitHub OAuth）：授权码换 token、本地建用户、数据库会话与 httpOnly cookie、登录页与路由守卫、退出登录（原理与操作见 [第 9 步学习文档](docs/learn/09-github-login.md)）
 - [ ] 之后：文件编辑与预览、版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档

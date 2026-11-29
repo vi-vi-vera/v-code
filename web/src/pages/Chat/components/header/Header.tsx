@@ -1,6 +1,7 @@
 import { ArrowLeft, Clock, SquarePen } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
+import { UserMenu } from '@/components/UserMenu'
 import { Button } from '@/components/ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
@@ -26,6 +27,7 @@ export function Header() {
       <h1 className="min-w-0 flex-1 truncate text-sm font-medium">{session?.name ?? ''}</h1>
       <HistoryButton disabled={isChatRunning} />
       <NewChatButton disabled={isChatRunning} />
+      <UserMenu />
     </header>
   )
 }
