@@ -1,0 +1,144 @@
+import { RefreshCw, Save } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { fileAPI } from '@/services/api/fileAPI'
+import type { WorkspaceFile } from '@/services/api/types'
+import { useSessionStore } from '@/stores/sessionStore'
+import { CodeEditor, languageFromPath } from './CodeEditor'
+import { FileTree } from './FileTree'
+import { ResizeHandle } from './ResizeHandle'
+
+type Props = {
+  sessionId: string
+  /** 整个工作区的宽度，由聊天页的分隔条调整 */
+  width: number
+  /** 文件树的宽度；编辑器占剩下的 */
+  treeWidth: number
+  onTreeResize: (deltaX: number) => void
+}
+
+/** 右侧工作区：文件树 + 代码编辑器。预览 tab 属于第 10b 步，这里先只做文件。 */
+export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Props) {
+  const isChatRunning = useSessionStore((s) => s.isChatRunning)
+  const [files, setFiles] = useState<WorkspaceFile[]>([])
+  const [selected, setSelected] = useState<string | null>(null)
+  const [content, setContent] = useState('')
+  const [draft, setDraft] = useState('')
+  const [truncated, setTruncated] = useState(false)
+  const [loadingFile, setLoadingFile] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [notice, setNotice] = useState<string | null>(null)
+  const dirty = selected !== null && draft !== content
+
+  const refreshFiles = useCallback(async () => {
+    try {
+      const result = await fileAPI.listFiles(sessionId)
+      setFiles(Array.isArray(result.files) ? result.files : [])
+      setNotice(null)
+    } catch (err) {
+      setNotice(`读取文件列表失败：${err instanceof Error ? err.message : String(err)}`)
+    }
+  }, [sessionId])
+
+  useEffect(() => {
+    void refreshFiles()
+  }, [refreshFiles])
+
+  // AI 一轮结束时文件可能变了：聊天从「运行中」变成「空闲」时重新列一次
+  const wasRunning = useRef(isChatRunning)
+  useEffect(() => {
+    if (wasRunning.current && !isChatRunning) void refreshFiles()
+    wasRunning.current = isChatRunning
+  }, [isChatRunning, refreshFiles])
+
+  // 当前打开的文件被 AI 删掉了：清空编辑区，别留着旧内容
+  useEffect(() => {
+    if (selected && !files.some((f) => f.path === selected)) {
+      setSelected(null)
+      setContent('')
+      setDraft('')
+    }
+  }, [files, selected])
+
+  const openFile = useCallback(
+    async (path: string) => {
+      if (dirty && !window.confirm('有未保存的改动，确定放弃吗？')) return
+      setSelected(path)
+      setLoadingFile(true)
+      setNotice(null)
+      try {
+        const result = await fileAPI.readFile(sessionId, path)
+        setContent(result.content)
+        setDraft(result.content)
+        setTruncated(result.truncated)
+      } catch (err) {
+        setNotice(`读取文件失败：${err instanceof Error ? err.message : String(err)}`)
+        setContent('')
+        setDraft('')
+      } finally {
+        setLoadingFile(false)
+      }
+    },
+    [dirty, sessionId],
+  )
+
+  const save = useCallback(async () => {
+    if (!selected || saving || draft === content) return
+    setSaving(true)
+    try {
+      const result = await fileAPI.syncFiles(sessionId, { files: { [selected]: draft } })
+      if (result.failedFiles > 0) throw new Error(result.errors[0]?.error ?? '保存失败')
+      setContent(draft)
+      await refreshFiles()
+      setNotice('已保存')
+    } catch (err) {
+      setNotice(`保存失败：${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setSaving(false)
+    }
+  }, [selected, saving, draft, content, sessionId, refreshFiles])
+
+  return (
+    <aside className="hidden shrink-0 flex-col border-l lg:flex" style={{ width }}>
+      <div className="flex h-10 shrink-0 items-center justify-between border-b px-3">
+        <span className="text-sm font-medium">文件</span>
+        <Button variant="ghost" size="icon-sm" aria-label="刷新文件列表" onClick={() => void refreshFiles()}>
+          <RefreshCw />
+        </Button>
+      </div>
+
+      <div className="flex min-h-0 flex-1">
+        <div className="shrink-0 border-r" style={{ width: treeWidth }}>
+          <FileTree files={files} selected={selected} onSelect={(path) => void openFile(path)} />
+        </div>
+        <ResizeHandle label="调整文件树与编辑器宽度" onDrag={onTreeResize} />
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          {selected ? (
+            <>
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-b px-2">
+                <span className="truncate text-xs text-muted-foreground" title={selected}>{selected}</span>
+                <Button size="sm" variant="ghost" disabled={!dirty || saving} onClick={() => void save()}>
+                  <Save />
+                  {saving ? '保存中…' : '保存'}
+                </Button>
+              </div>
+              <div className="min-h-0 flex-1">
+                {loadingFile ? (
+                  <p className="p-3 text-xs text-muted-foreground">读取中…</p>
+                ) : (
+                  <CodeEditor value={draft} language={languageFromPath(selected)} onChange={setDraft} onSave={() => void save()} />
+                )}
+              </div>
+              {truncated && <p className="shrink-0 border-t px-2 py-1 text-xs text-muted-foreground">文件超过 1MB，只显示前 1MB，保存会覆盖原文件</p>}
+            </>
+          ) : (
+            <p className="p-4 text-xs text-muted-foreground">从左边选一个文件查看内容</p>
+          )}
+        </div>
+      </div>
+
+      {notice && <p className="shrink-0 border-t px-3 py-1.5 text-xs text-muted-foreground">{notice}</p>}
+    </aside>
+  )
+}

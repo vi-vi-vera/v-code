@@ -112,12 +112,12 @@ export function FileChangeCard({ parts }: { parts: Part[] }) {
       <div
         key={index}
         className={cn(
-          'flex whitespace-pre px-3 font-mono text-sm',
+          'flex whitespace-pre-wrap break-all px-3 font-mono text-sm',
           line.type === 'addition' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-red-500/10 text-red-700 dark:text-red-300',
         )}
       >
         <span className="mr-2 w-4 shrink-0 select-none text-right opacity-60">{line.type === 'addition' ? '+' : '-'}</span>
-        <span>{line.text}</span>
+        <span className="min-w-0 break-all">{line.text}</span>
       </div>
     ))
   ) : (
@@ -126,7 +126,7 @@ export function FileChangeCard({ parts }: { parts: Part[] }) {
 
   return (
     <ToolCard icon={<FileCode className="size-3.5 shrink-0" />} label={fileName} badge={badge} running={diff.isRunning}>
-      <div title={displayPath}>{content}</div>
+      <div className="min-w-0" title={displayPath}>{content}</div>
     </ToolCard>
   )
 }

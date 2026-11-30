@@ -176,6 +176,39 @@ describe('chat page', () => {
     await vi.waitFor(() => expect(screen.getByLabelText('发送')).toBeInTheDocument())
   })
 
+  it('从新对话草稿切到历史线程时显示历史消息', async () => {
+    const thread = { threadId: 't1', title: '历史对话一', status: 'active' as const, lastMessageAt: null, createdAt: '' }
+    const draft = session({ chatThreads: [thread], currentThread: null, activeThreadId: null, conversations: [] })
+    const history = session({
+      chatThreads: [thread],
+      currentThread: thread,
+      activeThreadId: 't1',
+      conversations: [
+        {
+          conversationId: 'c1',
+          threadId: 't1',
+          status: 'completed',
+          error: null,
+          createdAt: '2026-01-01T00:00:00Z',
+          finishedAt: '2026-01-01T00:00:05Z',
+          checkpoint: null,
+          messages: [
+            { id: 'u1', messageId: 'u1', role: 'user', parts: [{ type: 'text', text: '旧问题' }], metadata: null, createdAt: '' },
+            { id: 'a1', messageId: 'a1', role: 'assistant', parts: [{ type: 'text', text: '历史回答' }], metadata: null, createdAt: '' },
+          ],
+        },
+      ],
+    })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (String(url).includes('threadId=t1') ? ok(history) : ok(draft))))
+    const router = renderAt('/code/p1?threadId=new')
+    expect(await screen.findByText('演示项目')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /历史/ }))
+    fireEvent.click(await screen.findByRole('button', { name: '历史对话一' }))
+    await vi.waitFor(() => expect(router.state.location.search).toBe('?threadId=t1'))
+    expect(await screen.findByText('历史回答')).toBeInTheDocument()
+  })
+
   it('shows a friendly message when the project is busy (423)', async () => {
     vi.stubGlobal(
       'fetch',

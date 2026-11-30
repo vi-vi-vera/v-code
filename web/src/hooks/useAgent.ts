@@ -44,14 +44,6 @@ export function useAgent(sessionId: string) {
   // 路由已经切到别的项目、新数据还没回来时，不展示旧项目的内容
   const session = currentSession?.sessionId === sessionId ? currentSession : null
 
-  // 进入聊天页或切换线程（地址栏 threadId 变化）时加载；已经是目标线程时不重复请求
-  useEffect(() => {
-    const loaded = useSessionStore.getState().currentSession
-    const alreadyLoaded =
-      loaded?.sessionId === sessionId && urlThreadId !== null && (loaded.currentThread?.threadId ?? DRAFT_THREAD_ID) === urlThreadId
-    if (!alreadyLoaded) void setSession(sessionId, urlThreadId)
-  }, [sessionId, urlThreadId, setSession])
-
   const chatId = useMemo(() => {
     const threadId = session?.currentThread?.threadId || urlThreadId || session?.activeThreadId || ''
     return [session?.sessionId ?? '', threadId].join(';')
@@ -122,6 +114,22 @@ export function useAgent(sessionId: string) {
   messagesRef.current = messages
   const setMessagesRef = useRef(setMessages)
   setMessagesRef.current = setMessages
+
+  /**
+   * 进入聊天页或切换线程（地址栏 threadId 变化）时加载。
+   * useChat 只在 id 变化时把 messages 当初始值，而落库数据比 chatId 变化晚到，
+   * 所以加载完成后要显式把新线程的落库消息同步进去，否则界面会停在上一个线程（例如新对话草稿）。
+   */
+  useEffect(() => {
+    const loaded = useSessionStore.getState().currentSession
+    const alreadyLoaded =
+      loaded?.sessionId === sessionId && urlThreadId !== null && (loaded.currentThread?.threadId ?? DRAFT_THREAD_ID) === urlThreadId
+    if (alreadyLoaded) return
+    void setSession(sessionId, urlThreadId).then((next) => {
+      if (!next || next.sessionId !== sessionId) return
+      setMessagesRef.current(flattenConversationMessages(next.conversations))
+    })
+  }, [sessionId, urlThreadId, setSession])
 
   const isLocalRunning = status === 'submitted' || status === 'streaming'
   const isLocalRunningRef = useRef(isLocalRunning)

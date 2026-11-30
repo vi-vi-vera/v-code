@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils'
 export const Message = ({ className, from, ...props }: HTMLAttributes<HTMLDivElement> & { from: UIMessage['role'] }) => (
   <div
     className={cn(
-      'group flex w-full flex-col gap-2',
+      'group flex w-full min-w-0 flex-col gap-2',
       from === 'user' ? 'is-user ml-auto max-w-[80%] items-end' : 'is-assistant',
       className,
     )}
@@ -18,7 +18,7 @@ export const Message = ({ className, from, ...props }: HTMLAttributes<HTMLDivEle
 export const MessageContent = ({ children, className, ...props }: HTMLAttributes<HTMLDivElement>) => (
   <div
     className={cn(
-      'flex w-fit max-w-full flex-col gap-2 overflow-hidden text-sm',
+      'flex w-fit min-w-0 max-w-full flex-col gap-2 overflow-hidden text-sm',
       'group-[.is-user]:rounded-lg group-[.is-user]:bg-black/6 group-[.is-user]:px-4 group-[.is-user]:py-3',
       'group-[.is-assistant]:w-full',
       className,

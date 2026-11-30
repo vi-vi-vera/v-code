@@ -27,7 +27,7 @@ export const Conversation = forwardRef<ConversationHandle, ConversationProps>(({
   )
   return (
     <StickToBottom
-      className={cn('relative flex-1 overflow-y-hidden', className)}
+      className={cn('relative min-w-0 flex-1 overflow-x-hidden overflow-y-hidden', className)}
       initial="smooth"
       resize="instant"
       role="log"
@@ -39,7 +39,7 @@ export const Conversation = forwardRef<ConversationHandle, ConversationProps>(({
 Conversation.displayName = 'Conversation'
 
 export const ConversationContent = ({ className, ...props }: ComponentProps<typeof StickToBottom.Content>) => (
-  <StickToBottom.Content className={cn('flex flex-col gap-4 p-4', className)} {...props} />
+  <StickToBottom.Content className={cn('flex min-w-0 flex-col gap-4 p-4', className)} {...props} />
 )
 
 export const ConversationScrollButton = ({ className, ...props }: ComponentProps<typeof Button>) => {

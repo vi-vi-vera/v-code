@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复、GitHub 登录与会话鉴权，以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复、GitHub 登录与会话鉴权、右侧工作区文件树与在线编辑（Monaco），以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -56,11 +56,12 @@ v-code/
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义（含 auth_sessions）、数据库连接、迁移执行
 │   │   ├── middleware/  未启用登录时的本地占位用户（测试与离线开发）
-│   │   ├── sandbox/     沙箱接口与 Docker 实现
+│   │   ├── sandbox/     沙箱接口与 Docker 实现（含工作区文件读写）
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
 │   │   ├── version/     每轮结束后的文件存档打包与恢复
+│   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、聊天、取消
+│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -70,10 +71,11 @@ v-code/
 │   ├── index.html       页面入口
 │   ├── vite.config.ts   开发服务器与代理配置
 │   └── src/
-│       ├── main.tsx     把 React 挂到页面上
+│       ├── main.tsx     把 React 挂到页面上（含本地 Monaco 配置）
+│       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具与存档卡片）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户
 │       ├── services/api/  调用后端接口，统一解包响应
@@ -128,6 +130,9 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息（含每轮 `checkpoint` 存档）、流状态；`threadId=new` 返回空草稿 |
 | DELETE | `/api/sessions/:sessionId` | 删除项目（连同沙箱） |
 | POST | `/api/sessions/:sessionId/versions/:versionId/restore` | 把某一轮的文件存档覆盖写回沙箱（同名文件被覆盖，之后新建的文件保留；项目里有轮次在跑时返回 423） |
+| POST | `/api/workspaces/files/list` | 列出沙箱工作区的文件（平铺路径 + 大小，过滤依赖与构建目录） |
+| POST | `/api/workspaces/files/read` | 读取单个文本文件 `{sessionId, path}`；二进制文件拒绝，超过 1MB 只返回前 1MB |
+| POST | `/api/workspaces/files/sync` | 批量保存 / 删除 `{sessionId, files?, deletedPaths?}`；AI 正在运行时返回 423，逐个文件返回结果 |
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
@@ -232,7 +237,9 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 7. 平台部署：两个镜像 + nginx + docker compose，一条命令起栈；启动时执行迁移、健康检查与自动重启、当时的临时密码门（第 9 步已移除）、数据库备份脚本（选型与成本调研见 [docs/deploy-research.md](docs/deploy-research.md)，操作说明见 [第 7 步学习文档](docs/learn/07-platform-deploy.md)）
 - [x] 8. 断线续传、取消、版本快照与恢复：刷新后后台继续跑并轮询补齐、取消只走一个入口、每轮正常结束生成 `versions` 存档并可覆盖恢复（原理与操作见 [第 8 步学习文档](docs/learn/08-resume-cancel-version.md)）
 - [x] 9. 登录（GitHub OAuth）：授权码换 token、本地建用户、数据库会话与 httpOnly cookie、登录页与路由守卫、退出登录（原理与操作见 [第 9 步学习文档](docs/learn/09-github-login.md)）
-- [ ] 之后：文件编辑与预览、版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
+- [x] 10a. 文件编辑：右侧工作区文件树、Monaco 在线查看与保存、路径与大小防护、AI 运行冲突 423、聊天区/文件树/编辑器三块宽度可拖拽调节（原理与操作见 [第 10a 步学习文档](docs/learn/10a-workspace-files.md)）
+- [ ] 10b. 实时预览（下一步）：dev server 后台常驻、同源路径反代到沙箱端口、iframe 与预览状态
+- [ ] 之后：版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档
 

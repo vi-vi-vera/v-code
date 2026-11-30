@@ -22,6 +22,17 @@ export const UNAUTHORIZED_EVENT = 'vcode:unauthorized'
 /** 当前登录用户（GitHub 的 id 存在后端，前端只拿展示用的字段） */
 export type AuthUser = { id: string; name: string; avatarUrl: string | null }
 
+/** 第 10a 步工作区文件（路径相对沙箱的 /workspace） */
+export type WorkspaceFile = { path: string; size: number }
+export type WorkspaceFileContent = { path: string; content: string; size: number; truncated: boolean }
+export type SyncFilesResult = {
+  syncedFiles: number
+  failedFiles: number
+  deletedFiles: number
+  failedDeletes: number
+  errors: { path: string; error: string }[]
+}
+
 export type ProjectSummary = {
   projectId: string
   sessionId: string

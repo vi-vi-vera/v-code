@@ -15,5 +15,6 @@
 | 7 | [平台部署](07-platform-deploy.md) | 容器与 compose、多阶段镜像、nginx 静态托管与接口转发、SSE 不缓冲、密码门、健康检查与依赖顺序、沙箱加入内部网络、迁移在启动时执行、卷与备份恢复、脱敏与踩坑 |
 | 8 | [断线续传、取消与版本快照](08-resume-cancel-version.md) | 流与 HTTP 连接解耦、后台继续跑 + 轮询补账本、取消只走一个入口、服务启动遗留清理、`versions` 表与 tar.gz 存档、临时目录校验后覆盖恢复、CheckpointCard 与耗时搬家、和源码差异 |
 | 9 | [GitHub 登录与会话](09-github-login.md) | OAuth 2.0 授权码流程、state 防 CSRF、本地 users 表建号、`auth_sessions` 与 httpOnly cookie、白名单与 401、登录页与路由守卫、退出登录、回调地址与 HTTP/HTTPS 的坑、与源码内网身份注入的差异 |
+| 10a | [工作区文件树与在线编辑](10a-workspace-files.md) | 沙箱文件读写接口、路径穿越与 shell 注入防护、平铺路径组树、Monaco 本地打包与 worker、脏状态与保存、AI 运行冲突 423、与源码差异 |
 
 后续每完成一步，会在这里追加一篇。

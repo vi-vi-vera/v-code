@@ -56,9 +56,26 @@
 @layer base {
   * {
     @apply border-border outline-ring/50;
+    /* 原生滚动条在浅色页面里默认是深灰，统一改成细一点、浅一点 */
+    scrollbar-width: thin;
+    scrollbar-color: var(--ring) transparent;
   }
   body {
     @apply bg-background text-foreground;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: var(--ring);
+    border-radius: 9999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: var(--muted-foreground);
   }
 }
 

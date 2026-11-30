@@ -43,9 +43,9 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <Conversation>
-        <ConversationContent className="mx-auto w-full max-w-3xl">
+        <ConversationContent className="mx-auto w-full min-w-0 max-w-3xl">
           {isSessionLoading && <p className="py-10 text-center text-sm text-muted-foreground">加载中…</p>}
           {!isSessionLoading && messages.length === 0 && !isRunning && (
             <p className="py-10 text-center text-sm text-muted-foreground">发一条消息开始吧</p>
@@ -80,7 +80,7 @@ export function ChatPanel({ sessionId }: { sessionId: string }) {
         <ConversationScrollButton />
       </Conversation>
 
-      <div className="mx-auto w-full max-w-3xl px-4 pb-4">
+      <div className="mx-auto w-full min-w-0 max-w-3xl px-4 pb-4">
         {error && (
           <div role="alert" className="mb-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
             {error}
