@@ -2,7 +2,7 @@
 
 一个可以自己部署的 AI 编码平台：在网页上用对话描述需求，AI Agent 在隔离的沙箱里写代码、运行项目，你可以实时预览效果、回退版本，并一键发布成网站。
 
-> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复、GitHub 登录与会话鉴权、右侧工作区文件树与在线编辑（Monaco），以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
+> 项目处于早期开发阶段，目前完成了后端骨架、数据库、前端骨架、Docker 沙箱、沙箱内 AI、完整的聊天链路（网页上发消息、AI 回复逐字出现、思考过程与工具卡片、每轮耗时、历史保存）、刷新后继续显示、取消与每轮文件存档/恢复、GitHub 登录与会话鉴权、右侧工作区文件树与在线编辑（Monaco）、实时预览，以及一条命令的容器化部署。进度见下方[路线图](#路线图)。
 
 ## 它能做什么（目标）
 
@@ -56,13 +56,14 @@ v-code/
 │   │   ├── config/      环境变量读取与校验
 │   │   ├── db/          表结构定义（含 auth_sessions）、数据库连接、迁移执行
 │   │   ├── middleware/  未启用登录时的本地占位用户（测试与离线开发）
-│   │   ├── sandbox/     沙箱接口与 Docker 实现（含工作区文件读写）
+│   │   ├── sandbox/     沙箱接口与 Docker 实现（含工作区文件读写、容器 IP 查询）
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
 │   │   ├── version/     每轮结束后的文件存档打包与恢复
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
+│   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、聊天、取消
-│   ├── runner/          运行在沙箱里的 AI 进程（独立的依赖，打包进沙箱镜像）
+│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、聊天、取消
+│   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则，独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
 │   ├── scripts/         辅助脚本（启动本地数据库、执行迁移、体验 AI）
@@ -75,7 +76,7 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户
 │       ├── services/api/  调用后端接口，统一解包响应
@@ -133,6 +134,10 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | POST | `/api/workspaces/files/list` | 列出沙箱工作区的文件（平铺路径 + 大小，过滤依赖与构建目录） |
 | POST | `/api/workspaces/files/read` | 读取单个文本文件 `{sessionId, path}`；二进制文件拒绝，超过 1MB 只返回前 1MB |
 | POST | `/api/workspaces/files/sync` | 批量保存 / 删除 `{sessionId, files?, deletedPaths?}`；AI 正在运行时返回 423，逐个文件返回结果 |
+| GET | `/api/preview/:sessionId` | 实时预览状态、URL、端口与错误；`running` 时顺带探活 |
+| POST | `/api/preview/:sessionId/start` | 按启动清单后台拉起 dev server（幂等）；`?force=1` 重启 |
+| POST | `/api/preview/:sessionId/stop` | 停止预览服务 |
+| ALL | `/preview/:projectId/*` | 同源反代到沙箱 dev server，iframe 用；未启动 503、沙箱不可达 502 |
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
@@ -141,7 +146,7 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | GET | `/api/auth/me` | 返回当前用户；未登录 401 |
 | POST | `/api/auth/logout` | 删除服务端会话并清 cookie |
 
-除白名单（`/api/health`、沙箱回调、`/api/auth/*`）外，所有 `/api` 接口都要带登录后的会话 cookie，未登录返回 401。
+除白名单（`/api/health`、沙箱回调、`/api/auth/*`）外，所有 `/api` 接口都要带登录后的会话 cookie，未登录返回 401。预览路径 `/preview/*` 也走同一套会话鉴权（同源 iframe 自动带 cookie）。
 
 普通接口统一返回 `{ code: 0, status: 'success', data }`，失败返回 `{ code: 1, status: 'error', message }`。
 登录功能完成之前，所有请求都视为同一个本地用户。
@@ -221,7 +226,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 | `API_PROXY_TARGET` | 开发代理把 `/api` 请求转发到哪里 | http://localhost:4000 |
 | `VITE_API_BASE_URL` | 接口地址前缀。前后端不同源部署时填后端地址；走代理或同源时留空 | 空 |
 
-容器化部署时网页和接口同源（nginx 转发 `/api`），所以 `VITE_API_BASE_URL` 留空。部署用的数据库、模型网关、GitHub OAuth 凭据等写在 `deploy/.env`（模板见 `deploy/.env.example`，绝不提交）。
+容器化部署时网页和接口同源（nginx 转发 `/api`），所以 `VITE_API_BASE_URL` 留空。实时预览同样走同源 `/preview/{projectId}/`：nginx 转给后端，后端按容器 IP 反代到沙箱的 3000 端口，不需要额外端口或域名。部署用的数据库、模型网关、GitHub OAuth 凭据等写在 `deploy/.env`（模板见 `deploy/.env.example`，绝不提交）。
 
 ## 路线图
 
@@ -238,7 +243,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 8. 断线续传、取消、版本快照与恢复：刷新后后台继续跑并轮询补齐、取消只走一个入口、每轮正常结束生成 `versions` 存档并可覆盖恢复（原理与操作见 [第 8 步学习文档](docs/learn/08-resume-cancel-version.md)）
 - [x] 9. 登录（GitHub OAuth）：授权码换 token、本地建用户、数据库会话与 httpOnly cookie、登录页与路由守卫、退出登录（原理与操作见 [第 9 步学习文档](docs/learn/09-github-login.md)）
 - [x] 10a. 文件编辑：右侧工作区文件树、Monaco 在线查看与保存、路径与大小防护、AI 运行冲突 423、聊天区/文件树/编辑器三块宽度可拖拽调节（原理与操作见 [第 10a 步学习文档](docs/learn/10a-workspace-files.md)）
-- [ ] 10b. 实时预览（下一步）：dev server 后台常驻、同源路径反代到沙箱端口、iframe 与预览状态
+- [x] 10b. 实时预览：`.vcode.json` 启动清单、平台自动后台启动 dev server、同源路径反代 `/preview/{projectId}/`、iframe 与状态轮询；没有 `package.json` 的纯 HTML 项目由内置静态文件服务兜底（原理与操作见 [第 10b 步学习文档](docs/learn/10b-live-preview.md)；首版不代理 HMR 的 WebSocket，改完代码点刷新）
 - [ ] 之后：版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档

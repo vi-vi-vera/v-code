@@ -15,6 +15,14 @@ vi.mock('@/services/api/fileAPI', () => ({
   fileAPI: { listFiles: vi.fn(), readFile: vi.fn(), syncFiles: vi.fn() },
 }))
 
+vi.mock('@/services/api/previewAPI', () => ({
+  previewAPI: {
+    getPreview: vi.fn(),
+    startPreview: vi.fn(async () => ({ status: 'running', port: 3000, url: '/preview/p1/', entry: '/', error: null })),
+    stopPreview: vi.fn(),
+  },
+}))
+
 const listFiles = vi.mocked(fileAPI.listFiles)
 const readFile = vi.mocked(fileAPI.readFile)
 const syncFiles = vi.mocked(fileAPI.syncFiles)

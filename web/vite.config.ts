@@ -16,6 +16,8 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       proxy: {
         '/api': env.API_PROXY_TARGET ?? 'http://localhost:4000',
+        // 预览 iframe 也是同源路径，本地开发时一并转给后端反代
+        '/preview': env.API_PROXY_TARGET ?? 'http://localhost:4000',
       },
     },
     test: {
