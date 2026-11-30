@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import path from 'node:path'
 import { PassThrough, type Duplex } from 'node:stream'
 import Docker from 'dockerode'
 import {
@@ -7,7 +8,10 @@ import {
   type ExecOptions,
   type SandboxInfo,
   type SandboxProvider,
+  type WorkspaceFile,
+  type WorkspaceFileContent,
 } from './types.js'
+import { IGNORE_DIRS, MAX_TEXT_BYTES, normalizeWorkspacePath, shellQuote } from '../workspace/paths.js'
 
 const LABEL_MANAGED = 'v-code.managed'
 const LABEL_PROJECT = 'v-code.project-id'
@@ -181,6 +185,51 @@ export class DockerSandboxProvider implements SandboxProvider {
     await killer.start({ Detach: true })
   }
 
+  async listFiles(projectId: string): Promise<WorkspaceFile[]> {
+    const ignores = IGNORE_DIRS.map((dir) => `-not -path '*/${dir}/*'`).join(' ')
+    const result = await collect(this.exec(projectId, `find . -type f ${ignores} -printf '%P\\t%s\\n' | LC_ALL=C sort`))
+    if (result.exitCode !== 0) throw new Error(`读取文件列表失败：${result.stderr.slice(0, 200)}`)
+    return result.stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const tab = line.lastIndexOf('\t')
+        return { path: line.slice(0, tab), size: Number.parseInt(line.slice(tab + 1), 10) || 0 }
+      })
+  }
+
+  async readFile(projectId: string, filePath: string): Promise<WorkspaceFileContent> {
+    const normalized = normalizeWorkspacePath(filePath)
+    const quoted = shellQuote(normalized)
+    const stat = await collect(this.exec(projectId, `stat -c %s -- ${quoted}`))
+    if (stat.exitCode !== 0) throw new Error('文件不存在或无法读取')
+    const size = Number.parseInt(stat.stdout.trim(), 10)
+    if (!Number.isFinite(size)) throw new Error('无法读取文件大小')
+
+    // 内容走 base64：文本里的字节不会被 shell、Docker 流或 UTF-8 解码悄悄改变
+    const raw = await collect(this.exec(projectId, `head -c ${MAX_TEXT_BYTES} -- ${quoted} | base64 -w0`))
+    if (raw.exitCode !== 0) throw new Error('读取文件内容失败')
+    const bytes = Buffer.from(raw.stdout.trim(), 'base64')
+    const truncated = size > MAX_TEXT_BYTES
+    let content = bytes.toString('utf8')
+    if (truncated) content = content.replace(/\uFFFD$/, '') // 截断可能切在半个 UTF-8 字符上
+    if (bytes.includes(0) || content.includes('\uFFFD')) throw new Error('二进制文件不支持在线编辑')
+    return { content, size, truncated }
+  }
+
+  async writeFile(projectId: string, filePath: string, content: string): Promise<void> {
+    const normalized = normalizeWorkspacePath(filePath)
+    const dir = path.posix.dirname(normalized)
+    const makeDir = dir === '.' ? ':' : `mkdir -p -- ${shellQuote(dir)}`
+    const result = await collect(this.exec(projectId, `${makeDir} && cat > ${shellQuote(normalized)}`, { stdin: content }))
+    if (result.exitCode !== 0) throw new Error(`写入失败：${result.stderr.slice(0, 200)}`)
+  }
+
+  async deleteFile(projectId: string, filePath: string): Promise<void> {
+    const result = await collect(this.exec(projectId, `rm -f -- ${shellQuote(normalizeWorkspacePath(filePath))}`))
+    if (result.exitCode !== 0) throw new Error(`删除失败：${result.stderr.slice(0, 200)}`)
+  }
+
   async remove(projectId: string): Promise<void> {
     try {
       await this.docker.getContainer(this.containerName(projectId)).remove({ force: true })
@@ -188,6 +237,19 @@ export class DockerSandboxProvider implements SandboxProvider {
       if (!isNotFound(err)) throw err
     }
   }
+}
+
+/** 文件接口都是「一条命令、等结果」，把 exec 的流式输出收成一段字符串 */
+async function collect(chunks: AsyncIterable<ExecChunk>) {
+  let stdout = ''
+  let stderr = ''
+  let exitCode = -1
+  for await (const chunk of chunks) {
+    if (chunk.type === 'stdout') stdout += chunk.data
+    else if (chunk.type === 'stderr') stderr += chunk.data
+    else exitCode = chunk.code
+  }
+  return { stdout, stderr, exitCode }
 }
 
 function isNotFound(err: unknown) {

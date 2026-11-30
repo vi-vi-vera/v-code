@@ -29,6 +29,14 @@ class SnapshotSandbox implements SandboxProvider {
     return { id: `c-${projectId}`, projectId, status: 'running' as const }
   }
   async remove() {}
+  async listFiles() {
+    return []
+  }
+  async readFile() {
+    return { content: '', size: 0, truncated: false }
+  }
+  async writeFile() {}
+  async deleteFile() {}
   async *exec(projectId: string, command: string, options?: ExecOptions): AsyncIterable<ExecChunk> {
     this.calls.push({ projectId, command, stdin: options?.stdin })
     const output = this.outputs.shift()

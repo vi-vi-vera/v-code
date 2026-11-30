@@ -1,13 +1,13 @@
-import { and, eq, inArray } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import { Router } from 'express'
 import { latestThreadsFirst, listThreadConversations, type ChatService } from '../agent/chat.js'
 import type { Db } from '../db/client.js'
-import { conversations as conversationsTable, projects, threads, versions } from '../db/schema.js'
+import { projects, threads, versions } from '../db/schema.js'
 import { HttpError, sendSuccess } from '../http.js'
 import { restoreSnapshot } from '../version/service.js'
 import type { SandboxProvider } from '../sandbox/types.js'
 import { buildInitialPromptState } from './initial-prompt-state.js'
-import { findOwnProject, formatProject, formatThread } from './projects.js'
+import { assertProjectIdle, findOwnProject, formatProject, formatThread } from './projects.js'
 
 /**
  * 会话接口，路径与源码一致（sessionId 就是 projectId）：
@@ -70,15 +70,7 @@ export function createSessionsRouter(db: Db, sandbox: SandboxProvider, chat: Cha
   /** POST /api/sessions/:sessionId/versions/:versionId/restore：把某一轮的文件存档写回沙箱 */
   router.post('/:sessionId/versions/:versionId/restore', async (req, res) => {
     const project = await findOwnProject(db, req.userId, req.params.sessionId)
-    const running = await db
-      .select({ id: conversationsTable.id })
-      .from(conversationsTable)
-      .innerJoin(threads, eq(conversationsTable.threadId, threads.id))
-      .where(and(eq(threads.projectId, project.id), eq(conversationsTable.status, 'running')))
-    // 恢复会覆盖文件，只拒绝「本进程里真的在跑」的轮次（服务重启遗留的 running 不算）
-    if (chat.activeConversationIn(running.map((r) => r.id))) {
-      throw new HttpError(423, '项目里有一轮对话正在运行，请等它结束或先停止后再恢复')
-    }
+    await assertProjectIdle(db, chat, project.id, '恢复')
     try {
       sendSuccess(res, await restoreSnapshot(db, sandbox, { projectId: project.id, versionId: req.params.versionId }))
     } catch (err) {

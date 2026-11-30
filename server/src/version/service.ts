@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm'
 import type { Db } from '../db/client.js'
 import { versions } from '../db/schema.js'
 import type { SandboxProvider } from '../sandbox/types.js'
+import { IGNORE_DIRS } from '../workspace/paths.js'
 
 /**
  * 文件存档（对应源码 sandbox-file-sync.service.ts 的 captureSandboxSnapshot / syncCOSToSandbox）。
@@ -12,24 +13,6 @@ import type { SandboxProvider } from '../sandbox/types.js'
  */
 
 const WORKDIR = '/workspace'
-const IGNORE_DIRS = [
-  '.git',
-  'node_modules',
-  '.venv',
-  'venv',
-  '.next',
-  '.nuxt',
-  '.output',
-  '.cache',
-  '.turbo',
-  '.vite',
-  '.svelte-kit',
-  '.angular',
-  'coverage',
-  '__pycache__',
-  'dist',
-  'build',
-]
 const MAX_FILE_SIZE = '10M'
 const MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
 const TIMEOUT_SECONDS = 10

@@ -1,8 +1,9 @@
 import { and, desc, eq, sql } from 'drizzle-orm'
 import { Router } from 'express'
 import { z } from 'zod'
+import type { ChatService } from '../agent/chat.js'
 import type { Db } from '../db/client.js'
-import { projects, threads } from '../db/schema.js'
+import { conversations, projects, threads } from '../db/schema.js'
 import { HttpError, parseBody, sendSuccess } from '../http.js'
 
 /**
@@ -40,6 +41,19 @@ export async function findOwnProject(db: Db, userId: string, projectId: string) 
   const project = await db.query.projects.findFirst({ where: and(eq(projects.id, projectId), eq(projects.ownerId, userId)) })
   if (!project) throw new HttpError(404, 'Project not found')
   return project
+}
+
+/** 项目里有正在运行的对话时，拒绝会改动沙箱文件的操作（人工保存、版本恢复） */
+export async function assertProjectIdle(db: Db, chat: ChatService, projectId: string, action = '改动文件') {
+  const running = await db
+    .select({ id: conversations.id })
+    .from(conversations)
+    .innerJoin(threads, eq(conversations.threadId, threads.id))
+    .where(and(eq(threads.projectId, projectId), eq(conversations.status, 'running')))
+  // 只拒绝「本进程里真的在跑」的轮次；服务重启遗留的 running 不算
+  if (chat.activeConversationIn(running.map((r) => r.id))) {
+    throw new HttpError(423, `项目里有一轮对话正在运行，请等它结束或先停止后再${action}`)
+  }
 }
 
 function intParam(value: unknown, fallback: number, min: number, max: number) {

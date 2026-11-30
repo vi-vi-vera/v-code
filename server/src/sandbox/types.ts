@@ -24,6 +24,12 @@ export type ExecOptions = {
   signal?: AbortSignal
 }
 
+/** 工作区里的一个文件；path 是相对 /workspace 的路径 */
+export type WorkspaceFile = { path: string; size: number }
+
+/** 文本文件读取结果：超过 1MB 只返回前 1MB，truncated 为 true */
+export type WorkspaceFileContent = { content: string; size: number; truncated: boolean }
+
 export interface SandboxProvider {
   /** 为项目获取一个运行中的沙箱：已有就复用（停了会重新启动），没有就新建。 */
   ensure(projectId: string): Promise<SandboxInfo>
@@ -35,6 +41,18 @@ export interface SandboxProvider {
 
   /** 删除沙箱，连同里面的文件。 */
   remove(projectId: string): Promise<void>
+
+  /** 列出工作区里的文件（已排除依赖/构建目录），路径相对 /workspace */
+  listFiles(projectId: string): Promise<WorkspaceFile[]>
+
+  /** 读一个文本文件；二进制文件拒绝，超过 1MB 只返回前 1MB */
+  readFile(projectId: string, filePath: string): Promise<WorkspaceFileContent>
+
+  /** 写文本文件；内容走 stdin，不拼进命令行 */
+  writeFile(projectId: string, filePath: string, content: string): Promise<void>
+
+  /** 删除一个文件（目录不删） */
+  deleteFile(projectId: string, filePath: string): Promise<void>
 }
 
 export class SandboxNotFoundError extends Error {

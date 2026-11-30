@@ -2,9 +2,10 @@ import { randomUUID } from 'node:crypto'
 import type { ChatDeps } from '../src/agent/chat.js'
 import type { AuthService } from '../src/auth/service.js'
 import type { Db } from '../src/db/client.js'
-import type { ExecChunk, ExecOptions, SandboxProvider } from '../src/sandbox/types.js'
+import type { ExecChunk, ExecOptions, SandboxProvider, WorkspaceFile, WorkspaceFileContent } from '../src/sandbox/types.js'
 import { createSessionStoreRepository } from '../src/session-store/repository.js'
 import { createSessionStoreTokens } from '../src/session-store/token.js'
+import { MAX_TEXT_BYTES, normalizeWorkspacePath } from '../src/workspace/paths.js'
 
 export const TEST_TOKEN_SECRET = 'test-secret-test-secret-test-secret-0123'
 
@@ -34,6 +35,45 @@ export class FakeSandbox implements SandboxProvider {
 
   async remove(projectId: string) {
     this.removed.push(projectId)
+  }
+
+  /** 文件操作用内存 Map 模拟，测试不必真的启动 Docker */
+  private readonly fileStore = new Map<string, Map<string, string>>()
+
+  private filesOf(projectId: string) {
+    let files = this.fileStore.get(projectId)
+    if (!files) {
+      files = new Map()
+      this.fileStore.set(projectId, files)
+    }
+    return files
+  }
+
+  async listFiles(projectId: string): Promise<WorkspaceFile[]> {
+    return [...this.filesOf(projectId).entries()]
+      .map(([path, content]) => ({ path, size: Buffer.byteLength(content, 'utf8') }))
+      .sort((a, b) => a.path.localeCompare(b.path))
+  }
+
+  async readFile(projectId: string, filePath: string): Promise<WorkspaceFileContent> {
+    const path = normalizeWorkspacePath(filePath)
+    const content = this.filesOf(projectId).get(path)
+    if (content === undefined) throw new Error('文件不存在')
+    const size = Buffer.byteLength(content, 'utf8')
+    const truncated = size > MAX_TEXT_BYTES
+    const text = Buffer.from(content, 'utf8').subarray(0, MAX_TEXT_BYTES).toString('utf8')
+    if (text.includes('\u0000') || (truncated ? text.replace(/\uFFFD$/, '') : text).includes('\uFFFD')) {
+      throw new Error('二进制文件不支持在线编辑')
+    }
+    return { content: text, size, truncated }
+  }
+
+  async writeFile(projectId: string, filePath: string, content: string) {
+    this.filesOf(projectId).set(normalizeWorkspacePath(filePath), content)
+  }
+
+  async deleteFile(projectId: string, filePath: string) {
+    this.filesOf(projectId).delete(normalizeWorkspacePath(filePath))
   }
 
   async *exec(projectId: string, command: string, options?: ExecOptions): AsyncIterable<ExecChunk> {
