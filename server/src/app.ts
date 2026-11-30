@@ -5,6 +5,7 @@ import { localUser } from './middleware/local-user.js'
 import { createAgentRouter, createConversationsRouter } from './routes/agent.js'
 import { createHealthRouter } from './routes/health.js'
 import { createProjectsRouter } from './routes/projects.js'
+import { createPreviewRouter, createPreviewProxyRouter } from './routes/preview.js'
 import { createSessionsRouter } from './routes/sessions.js'
 import { createWorkspacesRouter } from './routes/workspaces.js'
 import { createSessionStoreRouter } from './session-store/routes.js'
@@ -34,8 +35,14 @@ export function createApp(deps: ChatDeps) {
   app.use('/api/projects', createProjectsRouter(deps.db))
   app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))
   app.use('/api/workspaces', createWorkspacesRouter(deps.db, deps.sandbox, chat))
+  app.use('/api/preview', createPreviewRouter(deps.db, deps.sandbox))
   app.use('/api/agent', createAgentRouter(chat))
   app.use('/api/conversations', createConversationsRouter(chat))
+
+  // 预览页面与资源走 /preview（不是 /api），单独挂同一套会话鉴权
+  if (deps.auth) app.use('/preview', deps.auth.middleware)
+  else app.use('/preview', localUser(deps.db))
+  app.use('/preview', createPreviewProxyRouter(deps.db, deps.sandbox))
 
   app.use(notFoundHandler)
   app.use(errorHandler)

@@ -14,6 +14,7 @@ function fakeSandbox(chunks: ExecChunk[]) {
     readFile: async () => ({ content: '', size: 0, truncated: false }),
     writeFile: async () => {},
     deleteFile: async () => {},
+    inspectAddress: async () => null,
     async *exec(_projectId, command, options) {
       calls.push({ command, options })
       for (const c of chunks) yield c

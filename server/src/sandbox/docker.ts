@@ -230,6 +230,16 @@ export class DockerSandboxProvider implements SandboxProvider {
     if (result.exitCode !== 0) throw new Error(`删除失败：${result.stderr.slice(0, 200)}`)
   }
 
+  async inspectAddress(projectId: string): Promise<string | null> {
+    const sandbox = await this.get(projectId)
+    if (sandbox?.status !== 'running') return null
+    const info = await this.docker.getContainer(sandbox.id).inspect()
+    const networks = info.NetworkSettings?.Networks ?? {}
+    // 部署栈里优先取平台网络的 IP；本地开发没有指定网络就用默认 bridge 的
+    const preferred = this.options.network ? networks[this.options.network] : undefined
+    return (preferred ?? Object.values(networks)[0])?.IPAddress || null
+  }
+
   async remove(projectId: string): Promise<void> {
     try {
       await this.docker.getContainer(this.containerName(projectId)).remove({ force: true })

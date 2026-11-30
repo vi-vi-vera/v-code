@@ -76,6 +76,13 @@ export class FakeSandbox implements SandboxProvider {
     this.filesOf(projectId).delete(normalizeWorkspacePath(filePath))
   }
 
+  /** 预览反代测试里可以注入一个假地址 */
+  address: string | null = null
+
+  async inspectAddress() {
+    return this.address
+  }
+
   async *exec(projectId: string, command: string, options?: ExecOptions): AsyncIterable<ExecChunk> {
     this.execCalls.push({ projectId, command, options })
     const script = this.scripts.shift() ?? [{ type: 'finish', reason: 'stop' }]

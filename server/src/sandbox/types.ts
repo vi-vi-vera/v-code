@@ -53,6 +53,9 @@ export interface SandboxProvider {
 
   /** 删除一个文件（目录不删） */
   deleteFile(projectId: string, filePath: string): Promise<void>
+
+  /** 容器在 Docker 网络里的 IP；平台用它把预览请求反代到沙箱里的 dev server */
+  inspectAddress(projectId: string): Promise<string | null>
 }
 
 export class SandboxNotFoundError extends Error {

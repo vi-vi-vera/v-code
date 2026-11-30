@@ -1,5 +1,6 @@
 import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentRunInput } from '../../src/agent-event.js'
+import { previewSystemPrompt } from './project-rules.js'
 import { buildSessionOptions } from './session.js'
 import { ClaudeEventTranslator } from './translate.js'
 
@@ -37,6 +38,8 @@ async function main() {
       ...buildSessionOptions(input),
       abortController,
       includePartialMessages: true,
+      // 让 AI 按平台约定生成可预览的项目（固定 index.html、相对路径、.vcode.json 模板）
+      systemPrompt: previewSystemPrompt(),
       // 沙箱本身就是隔离边界，在里面放行所有工具，不再逐个询问
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,

@@ -37,6 +37,9 @@ class SnapshotSandbox implements SandboxProvider {
   }
   async writeFile() {}
   async deleteFile() {}
+  async inspectAddress() {
+    return null
+  }
   async *exec(projectId: string, command: string, options?: ExecOptions): AsyncIterable<ExecChunk> {
     this.calls.push({ projectId, command, stdin: options?.stdin })
     const output = this.outputs.shift()
