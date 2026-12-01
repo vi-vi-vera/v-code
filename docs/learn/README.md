@@ -17,5 +17,6 @@
 | 9 | [GitHub 登录与会话](09-github-login.md) | OAuth 2.0 授权码流程、state 防 CSRF、本地 users 表建号、`auth_sessions` 与 httpOnly cookie、白名单与 401、登录页与路由守卫、退出登录、回调地址与 HTTP/HTTPS 的坑、与源码内网身份注入的差异 |
 | 10a | [工作区文件树与在线编辑](10a-workspace-files.md) | 沙箱文件读写接口、路径穿越与 shell 注入防护、平铺路径组树、Monaco 本地打包与 worker、脏状态与保存、AI 运行冲突 423、与源码差异 |
 | 10b | [实时预览](10b-live-preview.md) | `.vcode.json` 启动清单、dev server 后台常驻与 curl 探活、同源路径反代、Vite `--base` 的必要性、iframe 与状态轮询、与源码内网泛域名的差异 |
+| 11a | [版本管理（后端）：存档、改动清单与差异接口](11a-version-diff.md) | 迁移只追加不回改、tar/gzip 手写解包、路径穿越防护、SHA-256 摘要判变、`diffLines` 行数统计、主流程与附属功能分离失败、index/file 两种差异模式、缓存命中与现场计算、真实 Docker 沙箱验证 |
 
 后续每完成一步，会在这里追加一篇。

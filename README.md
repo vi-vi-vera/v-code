@@ -58,7 +58,7 @@ v-code/
 │   │   ├── middleware/  未启用登录时的本地占位用户（测试与离线开发）
 │   │   ├── sandbox/     沙箱接口与 Docker 实现（含工作区文件读写、容器 IP 查询）
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
-│   │   ├── version/     每轮结束后的文件存档打包与恢复
+│   │   ├── version/     每轮结束后的文件存档打包与恢复、tar 解析与逐文件差异计算
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
@@ -130,6 +130,8 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | POST | `/api/projects/:projectId/threads` | 新建线程 |
 | GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息（含每轮 `checkpoint` 存档）、流状态；`threadId=new` 返回空草稿 |
 | DELETE | `/api/sessions/:sessionId` | 删除项目（连同沙箱） |
+| GET | `/api/sessions/:sessionId/versions` | 版本列表（按时间倒序，含父版本、状态、文件数、耗时、差异是否就绪、每轮首句标题） |
+| GET | `/api/sessions/:sessionId/versions/diff?to=&from=&filePath=` | 两个版本的逐文件差异；默认与父版本比，带 `filePath` 才返回该文件的新旧正文 |
 | POST | `/api/sessions/:sessionId/versions/:versionId/restore` | 把某一轮的文件存档覆盖写回沙箱（同名文件被覆盖，之后新建的文件保留；项目里有轮次在跑时返回 423） |
 | POST | `/api/workspaces/files/list` | 列出沙箱工作区的文件（平铺路径 + 大小，过滤依赖与构建目录） |
 | POST | `/api/workspaces/files/read` | 读取单个文本文件 `{sessionId, path}`；二进制文件拒绝，超过 1MB 只返回前 1MB |
@@ -244,7 +246,8 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 9. 登录（GitHub OAuth）：授权码换 token、本地建用户、数据库会话与 httpOnly cookie、登录页与路由守卫、退出登录（原理与操作见 [第 9 步学习文档](docs/learn/09-github-login.md)）
 - [x] 10a. 文件编辑：右侧工作区文件树、Monaco 在线查看与保存、路径与大小防护、AI 运行冲突 423、聊天区/文件树/编辑器三块宽度可拖拽调节（原理与操作见 [第 10a 步学习文档](docs/learn/10a-workspace-files.md)）
 - [x] 10b. 实时预览：`.vcode.json` 启动清单、平台自动后台启动 dev server、同源路径反代 `/preview/{projectId}/`、iframe 与状态轮询；没有 `package.json` 的纯 HTML 项目由内置静态文件服务兜底（原理与操作见 [第 10b 步学习文档](docs/learn/10b-live-preview.md)；首版不代理 HMR 的 WebSocket，改完代码点刷新）
-- [ ] 之后：版本管理、发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
+- [x] 11a. 版本管理（后端）：每轮存档自动计算逐文件改动清单、版本列表与差异接口、真实沙箱验证恢复到旧版且不清空工作区（原理与操作见 [第 11a 步学习文档](docs/learn/11a-version-diff.md)）；浏览器里的「历史」tab 与左右对照属于 11b，尚未开工
+- [ ] 之后：发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档
 
