@@ -76,7 +76,7 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览 / 版本）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户
 │       ├── services/api/  调用后端接口，统一解包响应
@@ -246,7 +246,8 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 9. 登录（GitHub OAuth）：授权码换 token、本地建用户、数据库会话与 httpOnly cookie、登录页与路由守卫、退出登录（原理与操作见 [第 9 步学习文档](docs/learn/09-github-login.md)）
 - [x] 10a. 文件编辑：右侧工作区文件树、Monaco 在线查看与保存、路径与大小防护、AI 运行冲突 423、聊天区/文件树/编辑器三块宽度可拖拽调节（原理与操作见 [第 10a 步学习文档](docs/learn/10a-workspace-files.md)）
 - [x] 10b. 实时预览：`.vcode.json` 启动清单、平台自动后台启动 dev server、同源路径反代 `/preview/{projectId}/`、iframe 与状态轮询；没有 `package.json` 的纯 HTML 项目由内置静态文件服务兜底（原理与操作见 [第 10b 步学习文档](docs/learn/10b-live-preview.md)；首版不代理 HMR 的 WebSocket，改完代码点刷新）
-- [x] 11a. 版本管理（后端）：每轮存档自动计算逐文件改动清单、版本列表与差异接口、真实沙箱验证恢复到旧版且不清空工作区（原理与操作见 [第 11a 步学习文档](docs/learn/11a-version-diff.md)）；浏览器里的「历史」tab 与左右对照属于 11b，尚未开工
+- [x] 11a. 版本管理（后端）：每轮存档自动计算逐文件改动清单、版本列表与差异接口、真实沙箱验证恢复到旧版且不清空工作区（原理与操作见 [第 11a 步学习文档](docs/learn/11a-version-diff.md)）
+- [x] 11b. 版本管理（前端）：右侧「版本」tab 列出所有存档并二次确认恢复、Monaco 左右对照逐文件差异、存档卡片「查看改动」自动跳转到对应版本、恢复后统一刷新文件树与预览（原理与操作见 [第 11b 步学习文档](docs/learn/11b-version-history.md)；一次只对照一个文件，默认与上一版比）
 - [ ] 之后：发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档
