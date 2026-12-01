@@ -77,7 +77,7 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览 / 版本）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览 / 版本 / 发布）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户
 │       ├── services/api/  调用后端接口，统一解包响应
@@ -255,7 +255,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 11a. 版本管理（后端）：每轮存档自动计算逐文件改动清单、版本列表与差异接口、真实沙箱验证恢复到旧版且不清空工作区（原理与操作见 [第 11a 步学习文档](docs/learn/11a-version-diff.md)）
 - [x] 11b. 版本管理（前端）：右侧「版本」tab 列出所有存档并二次确认恢复、Monaco 左右对照逐文件差异、存档卡片「查看改动」自动跳转到对应版本、恢复后统一刷新文件树与预览（原理与操作见 [第 11b 步学习文档](docs/learn/11b-version-history.md)；一次只对照一个文件，默认与上一版比）
 - [x] 12a. 静态网站发布（后端）：沙箱内构建、数据库逐文件存产物、同源地址 `/deploy/{hash}/` 公开访问、SPA 回退、部署历史/重新部署/下线、真实 Vite 项目在 Docker 沙箱里跑通（原理与操作见 [第 12a 步学习文档](docs/learn/12a-static-deploy.md)）
-- [ ] 12b. 静态网站发布（前端）：右侧「发布」tab、状态轮询、历史与下线交互（尚未开工）
+- [x] 12b. 静态网站发布（前端）：右侧「发布」tab 一键发布与 2 秒进度轮询、站点地址新窗口打开、部署历史、重新发布与二次确认下线（原理与操作见 [第 12b 步学习文档](docs/learn/12b-deploy-panel.md)；不展示构建日志，站点公开可访问）
 - [ ] 之后：MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档

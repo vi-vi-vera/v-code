@@ -20,5 +20,6 @@
 | 11a | [版本管理（后端）：存档、改动清单与差异接口](11a-version-diff.md) | 迁移只追加不回改、tar/gzip 手写解包、路径穿越防护、SHA-256 摘要判变、`diffLines` 行数统计、主流程与附属功能分离失败、index/file 两种差异模式、缓存命中与现场计算、真实 Docker 沙箱验证 |
 | 11b | [版本管理（前端）：历史面板、左右对照与卡片联动](11b-version-history.md) | 跨面板 `CustomEvent` 联动、受控 Popover 二次确认、Monaco `DiffEditor`、index/file 按需懒加载、恢复后统一刷新、flex 的 `min-h-0`、避免按钮重名 |
 | 12a | [静态网站发布（后端）](12a-static-deploy.md) | 两条发布链路的区分、同源路径反代替代子域名、数据库逐文件存产物、保留二进制的 tar 解包、三档构建计划、构建日志与产物 stdout 分离、Vite `--base` 与 HTML 改写幂等、并发去重、真实 Docker 沙箱验证 |
+| 12b | [静态网站发布（前端）](12b-deploy-panel.md) | 发布 tab、状态轮询与切回续轮询、受控 Popover 下线确认、站点地址由后端下发、避免按钮重名、与源码 SSE 日志流的取舍 |
 
 后续每完成一步，会在这里追加一篇。
