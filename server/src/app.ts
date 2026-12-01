@@ -3,6 +3,8 @@ import { createChatService, SESSION_STORE_PATH, type ChatDeps } from './agent/ch
 import { errorHandler, notFoundHandler } from './http.js'
 import { localUser } from './middleware/local-user.js'
 import { createAgentRouter, createConversationsRouter } from './routes/agent.js'
+import { createDeployRouter } from './routes/deploy.js'
+import { createDeployStaticRouter } from './routes/deploy-static.js'
 import { createHealthRouter } from './routes/health.js'
 import { createProjectsRouter } from './routes/projects.js'
 import { createPreviewRouter, createPreviewProxyRouter } from './routes/preview.js'
@@ -39,6 +41,7 @@ export function createApp(deps: ChatDeps) {
   app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))
   app.use('/api/workspaces', createWorkspacesRouter(deps.db, deps.sandbox, chat))
   app.use('/api/preview', createPreviewRouter(deps.db, deps.sandbox))
+  app.use('/api/deploy', createDeployRouter(deps.db, deps.sandbox, chat))
   app.use('/api/agent', createAgentRouter(chat))
   app.use('/api/conversations', createConversationsRouter(chat))
 
@@ -46,6 +49,9 @@ export function createApp(deps: ChatDeps) {
   if (deps.auth) app.use('/preview', deps.auth.middleware)
   else app.use('/preview', localUser(deps.db))
   app.use('/preview', createPreviewProxyRouter(deps.db, deps.sandbox))
+
+  // 已发布的站点对外公开：不挂会话鉴权，任何人都可按地址访问
+  app.use('/deploy', createDeployStaticRouter(deps.db))
 
   app.use(notFoundHandler)
   app.use(errorHandler)

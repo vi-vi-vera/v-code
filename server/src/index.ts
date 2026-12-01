@@ -4,6 +4,7 @@ import { createApp } from './app.js'
 import { createAuthService } from './auth/service.js'
 import { loadEnv } from './config/env.js'
 import { createDb } from './db/client.js'
+import { recoverStaleDeployments } from './deploy/service.js'
 import { DockerSandboxProvider } from './sandbox/docker.js'
 import { createSessionStoreRepository } from './session-store/repository.js'
 import { createSessionStoreTokens } from './session-store/token.js'
@@ -18,6 +19,8 @@ const sandbox = new DockerSandboxProvider({ image: env.SANDBOX_IMAGE, network: e
 
 // 上次进程遗留的 running 轮次：标失败并停掉沙箱里残留的 runner（失败不影响服务启动）
 void recoverStaleRuns(db, sandbox).catch((err) => console.error('[startup] recover stale runs failed', err))
+// 上次进程遗留的 building 部署记录：标失败，避免前端永远轮询
+void recoverStaleDeployments(db).catch((err) => console.error('[startup] recover stale deployments failed', err))
 
 const auth =
   env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET

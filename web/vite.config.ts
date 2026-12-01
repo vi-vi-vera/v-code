@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
         '/api': env.API_PROXY_TARGET ?? 'http://localhost:4000',
         // 预览 iframe 也是同源路径，本地开发时一并转给后端反代
         '/preview': env.API_PROXY_TARGET ?? 'http://localhost:4000',
+        // 已发布的静态站点（对外公开，不需要登录）
+        '/deploy': env.API_PROXY_TARGET ?? 'http://localhost:4000',
       },
     },
     test: {

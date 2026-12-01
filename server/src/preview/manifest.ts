@@ -17,6 +17,10 @@ const manifestSchema = z.object({
   install: z.array(z.string().min(1)).optional(),
   /** 启动 dev server；数组形式，例如 ["npm", "run", "dev"] */
   run: z.array(z.string().min(1)).min(1),
+  /** 构建静态站点；数组形式，例如 ["npm", "run", "build"]。不写则按 package.json 推断 */
+  build: z.array(z.string().min(1)).min(1).optional(),
+  /** 构建产物相对 /workspace 的目录，默认 dist */
+  outputDir: z.string().min(1).optional(),
   port: z.number().int().min(1).max(65535).default(PREVIEW_PORT),
   env: z.record(z.string(), z.string()).optional(),
   readinessPath: z.string().min(1).default('/'),

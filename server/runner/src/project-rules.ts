@@ -9,7 +9,8 @@ export const PROJECT_RULES = `你在 v-code 平台里生成网页项目，工作
    Vite 项目在 run 末尾追加 "--base","/preview/__PROJECT_ID__/"；__PROJECT_ID__ 是平台占位符，不要自己填真实 ID。
    install 和 run 都是命令数组：第一项只能是 npm、pnpm、yarn、npx、node、python、python3、pip、pip3、uv、uvicorn、go、bun、echo、env；不要写 &&、;、|、反引号、后台符号或其他 shell 语法。
 3. 服务必须监听 0.0.0.0:3000，并且 GET / 能返回页面。
-4. 不要写死机器 IP、域名或密钥；除项目代码外只需要 index.html / 静态资源 / package.json / .vcode.json。`
+4. 需要构建的框架项目，请在 .vcode.json 里补 "build":["npm","run","build"] 和 "outputDir":"dist"（若构建产物不是 dist 目录）：平台发布时会用这条命令生成静态站点。build 也是命令数组，规则与 install/run 相同；不要写 shell 语法。纯静态网页不需要 build，保持相对路径即可直接发布。
+5. 不要写死机器 IP、域名或密钥；除项目代码外只需要 index.html / 静态资源 / package.json / .vcode.json。`
 
 /** 保留 SDK 默认系统提示词，只把平台约定追加进去 */
 export function previewSystemPrompt() {

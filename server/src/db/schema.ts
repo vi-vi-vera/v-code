@@ -206,6 +206,57 @@ export const versionFileChanges = pgTable(
   (t) => [index('idx_version_file_changes_version').on(t.versionId)],
 )
 
+export const deploymentStatus = pgEnum('deployment_status', ['building', 'success', 'failed', 'offline'])
+
+/**
+ * 静态网站发布记录（对应源码 deployment_records 的精简版）。
+ * hash 按项目派生且固定，所以重新部署生成新记录但访问地址不变；
+ * 静态反代取同项目最新的 success 记录，下线只改状态不删历史。
+ */
+export const deployments = pgTable(
+  'deployments',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 站点标识，按 projectId 派生，重新部署不变 */
+    hash: text('hash').notNull(),
+    /** 同源路径，例如 /deploy/ab12cd34ef56/ */
+    url: text('url').notNull(),
+    status: deploymentStatus('status').notNull().default('building'),
+    fileCount: integer('file_count').notNull().default(0),
+    totalSize: integer('total_size').notNull().default(0),
+    buildCommand: text('build_command'),
+    outputDir: text('output_dir'),
+    error: text('error'),
+    createdAt: createdAt(),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+  },
+  (t) => [
+    index('idx_deployments_project_created').on(t.projectId, t.createdAt),
+    index('idx_deployments_hash_status').on(t.hash, t.status),
+  ],
+)
+
+/** 一次发布的构建产物，逐文件存进数据库（不引对象存储） */
+export const deploymentFiles = pgTable(
+  'deployment_files',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    deploymentId: uuid('deployment_id')
+      .notNull()
+      .references(() => deployments.id, { onDelete: 'cascade' }),
+    /** 相对产物根目录的路径，例如 assets/index-abc.js */
+    path: text('path').notNull(),
+    /** 二进制也保留：base64 编码的原始字节 */
+    content: text('content').notNull(),
+    mime: text('mime').notNull(),
+    size: integer('size').notNull(),
+  },
+  (t) => [unique('deployment_files_deployment_path_unique').on(t.deploymentId, t.path)],
+)
+
 export const claudeSessionEntries = pgTable(
   'claude_session_entries',
   {
