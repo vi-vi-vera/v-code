@@ -1,13 +1,18 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fileAPI } from '@/services/api/fileAPI'
+import { versionAPI } from '@/services/api/versionAPI'
 import { useSessionStore } from '@/stores/sessionStore'
+import { requestVersionDiff } from '@/utils/versionEvents'
 import { WorkspacePanel } from './WorkspacePanel'
 
-// jsdom 里不加载真正的 Monaco，用一个普通的 textarea 代替
+// jsdom 里不加载真正的 Monaco，用普通元素代替编辑器与对照编辑器
 vi.mock('@monaco-editor/react', () => ({
   default: ({ value, onChange }: { value: string; onChange: (next?: string) => void }) => (
     <textarea aria-label="代码编辑器" value={value} onChange={(e) => onChange(e.target.value)} />
+  ),
+  DiffEditor: ({ original, modified }: { original: string; modified: string }) => (
+    <div aria-label="版本对照编辑器" data-original={original} data-modified={modified} />
   ),
 }))
 
@@ -23,9 +28,49 @@ vi.mock('@/services/api/previewAPI', () => ({
   },
 }))
 
+vi.mock('@/services/api/versionAPI', () => ({
+  versionAPI: { listVersions: vi.fn(), getDiff: vi.fn() },
+}))
+
 const listFiles = vi.mocked(fileAPI.listFiles)
 const readFile = vi.mocked(fileAPI.readFile)
 const syncFiles = vi.mocked(fileAPI.syncFiles)
+const listVersions = vi.mocked(versionAPI.listVersions)
+const getDiff = vi.mocked(versionAPI.getDiff)
+
+const versionRows = [
+  {
+    versionId: 'v1',
+    conversationId: 'c1',
+    parentVersionId: null,
+    status: 'ready' as const,
+    filesCount: 2,
+    totalSize: 100,
+    durationMs: 1000,
+    diffReady: true,
+    failureReason: null,
+    createdAt: '2026-12-01T02:00:00.000Z',
+    title: '帮我建个页面',
+  },
+]
+const diffIndex = {
+  source: 'database' as const,
+  mode: 'index' as const,
+  fromVersionId: null,
+  files: [
+    {
+      filePath: 'index.html',
+      changeType: 'added' as const,
+      linesAdded: 1,
+      linesDeleted: 0,
+      isBinary: false,
+      tooLarge: false,
+      oldContent: null,
+      newContent: null,
+    },
+  ],
+  stats: { filesChanged: 1, insertions: 1, deletions: 0 },
+}
 
 type PanelProps = Parameters<typeof WorkspacePanel>[0]
 
@@ -39,6 +84,8 @@ beforeEach(() => {
   listFiles.mockResolvedValue({ sessionId: 'p1', files: [{ path: 'src/main.ts', size: 5 }] })
   readFile.mockResolvedValue({ path: 'src/main.ts', content: 'hello', size: 5, truncated: false })
   syncFiles.mockResolvedValue({ syncedFiles: 1, failedFiles: 0, deletedFiles: 0, failedDeletes: 0, errors: [] })
+  listVersions.mockResolvedValue({ versions: versionRows })
+  getDiff.mockResolvedValue(diffIndex)
 })
 
 async function openFile() {
@@ -76,6 +123,25 @@ describe('工作区面板', () => {
     renderPanel()
     fireEvent.click(await screen.findByRole('button', { name: /main\.ts/ }))
     expect(await screen.findByText(/读取文件失败/)).toBeInTheDocument()
+  })
+
+  it('切到历史 tab 显示版本列表，点查看改动进入差异详情', async () => {
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: '版本' }))
+    expect(await screen.findByText(/v1 帮我建个页面/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '查看改动 v1' }))
+    await waitFor(() => expect(getDiff).toHaveBeenCalledWith('p1', { to: 'v1' }))
+    expect(await screen.findByText('1 个文件')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '返回版本列表' }))
+    expect(await screen.findByRole('button', { name: '查看改动 v1' })).toBeInTheDocument()
+  })
+
+  it('存档卡片点查看改动会自动切到历史 tab 并展开那一版', async () => {
+    renderPanel()
+    act(() => requestVersionDiff('v1'))
+    await waitFor(() => expect(getDiff).toHaveBeenCalledWith('p1', { to: 'v1' }))
+    expect(screen.getByRole('button', { name: '返回版本列表' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '版本' })).toHaveClass('bg-secondary')
   })
 
   it('宽度由外部传入，拖动文件树分隔条会回调', () => {

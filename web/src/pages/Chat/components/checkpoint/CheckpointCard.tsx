@@ -1,4 +1,4 @@
-import { CheckCheck, Clock, TriangleAlert, Undo2 } from 'lucide-react'
+import { CheckCheck, Clock, FileDiff, TriangleAlert, Undo2 } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -6,10 +6,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { sessionAPI } from '@/services/api/sessionAPI'
 import type { Checkpoint } from '@/services/api/types'
 import { formatDuration } from '@/utils/tools'
+import { notifyVersionRestored, requestVersionDiff } from '@/utils/versionEvents'
 
 /**
  * 一轮结束后的存档卡片（对应源码 pages/Chat/components/checkpoint/CheckpointCard.tsx）。
- * 源码还有跨版本 Diff 按钮；v-code 没有 diff 存储，这里只保留耗时、文件数和恢复。
+ * 耗时、文件数、恢复，以及「查看改动」——后者让右侧工作区切到历史 tab 并展开这一版。
  */
 export function CheckpointCard({ checkpoint, sessionId }: { checkpoint: Checkpoint; sessionId: string }) {
   const [open, setOpen] = useState(false)
@@ -22,6 +23,7 @@ export function CheckpointCard({ checkpoint, sessionId }: { checkpoint: Checkpoi
       const { restoredFiles } = await sessionAPI.restoreVersion(sessionId, checkpoint.versionId)
       toast.success(`已恢复到该版本（${restoredFiles} 个文件）`)
       setOpen(false)
+      notifyVersionRestored()
     } catch (err) {
       toast.error(`恢复失败：${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -47,24 +49,36 @@ export function CheckpointCard({ checkpoint, sessionId }: { checkpoint: Checkpoi
       </div>
 
       {!failed && (
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="恢复到此处" disabled={restoring}>
-              <Undo2 className="size-4" />
-            </Button>
-          </PopoverTrigger>
-          <PopoverContent align="end" className="w-auto p-3">
-            <p className="mb-3 text-sm">把文件恢复到这一轮的样子？会覆盖同名文件，之后新建的文件保留。</p>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
-                取消
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-7"
+            aria-label="查看改动"
+            title="查看这一轮改了什么"
+            onClick={() => requestVersionDiff(checkpoint.versionId)}
+          >
+            <FileDiff className="size-4" />
+          </Button>
+          <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="icon" className="size-7 shrink-0" aria-label="恢复到此处" disabled={restoring}>
+                <Undo2 className="size-4" />
               </Button>
-              <Button size="sm" disabled={restoring} onClick={() => void restore()}>
-                {restoring ? '恢复中…' : '确认恢复'}
-              </Button>
-            </div>
-          </PopoverContent>
-        </Popover>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="w-auto p-3">
+              <p className="mb-3 text-sm">把文件恢复到这一轮的样子？会覆盖同名文件，之后新建的文件保留。</p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" size="sm" onClick={() => setOpen(false)}>
+                  取消
+                </Button>
+                <Button size="sm" disabled={restoring} onClick={() => void restore()}>
+                  {restoring ? '恢复中…' : '确认恢复'}
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </div>
       )}
     </div>
   )

@@ -5,10 +5,12 @@ import { fileAPI } from '@/services/api/fileAPI'
 import { previewAPI } from '@/services/api/previewAPI'
 import type { WorkspaceFile } from '@/services/api/types'
 import { useSessionStore } from '@/stores/sessionStore'
+import { VERSION_RESTORED_EVENT, VIEW_VERSION_DIFF_EVENT } from '@/utils/versionEvents'
 import { CodeEditor, languageFromPath } from './CodeEditor'
 import { FileTree } from './FileTree'
 import { PreviewPanel } from './PreviewPanel'
 import { ResizeHandle } from './ResizeHandle'
+import { VersionHistoryPanel, type FocusedVersion } from './VersionHistoryPanel'
 
 type Props = {
   sessionId: string
@@ -19,13 +21,14 @@ type Props = {
   onTreeResize: (deltaX: number) => void
 }
 
-type Tab = 'files' | 'preview'
+type Tab = 'files' | 'preview' | 'history'
 
-/** 右侧工作区：文件树 + 编辑器、实时预览两个 tab。 */
+/** 右侧工作区：文件树 + 编辑器、实时预览、版本历史三个 tab。 */
 export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Props) {
   const isChatRunning = useSessionStore((s) => s.isChatRunning)
   const [tab, setTab] = useState<Tab>('files')
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0)
+  const [focusedVersion, setFocusedVersion] = useState<FocusedVersion | null>(null)
   const [files, setFiles] = useState<WorkspaceFile[]>([])
   const [selected, setSelected] = useState<string | null>(null)
   const [content, setContent] = useState('')
@@ -60,6 +63,29 @@ export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Pr
     }
     wasRunning.current = isChatRunning
   }, [isChatRunning, refreshFiles, sessionId])
+
+  // 聊天区的存档卡片点「查看改动」：自动切到历史 tab 并展开那一版
+  useEffect(() => {
+    const onViewDiff = (event: Event) => {
+      const versionId = (event as CustomEvent<string>).detail
+      if (!versionId) return
+      setFocusedVersion((prev) => ({ versionId, nonce: (prev?.nonce ?? 0) + 1 }))
+      setTab('history')
+    }
+    window.addEventListener(VIEW_VERSION_DIFF_EVENT, onViewDiff)
+    return () => window.removeEventListener(VIEW_VERSION_DIFF_EVENT, onViewDiff)
+  }, [])
+
+  // 恢复成功后：文件树和预览都要刷新（历史面板自己监听同一事件刷新列表）
+  useEffect(() => {
+    const onRestored = () => {
+      void refreshFiles()
+      void previewAPI.startPreview(sessionId).catch(() => {})
+      setPreviewRefreshKey((value) => value + 1)
+    }
+    window.addEventListener(VERSION_RESTORED_EVENT, onRestored)
+    return () => window.removeEventListener(VERSION_RESTORED_EVENT, onRestored)
+  }, [refreshFiles, sessionId])
 
   // 当前打开的文件被 AI 删掉了：清空编辑区，别留着旧内容
   useEffect(() => {
@@ -119,6 +145,16 @@ export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Pr
           <Button size="sm" variant={tab === 'preview' ? 'secondary' : 'ghost'} onClick={() => setTab('preview')}>
             预览
           </Button>
+          <Button
+            size="sm"
+            variant={tab === 'history' ? 'secondary' : 'ghost'}
+            onClick={() => {
+              setFocusedVersion(null)
+              setTab('history')
+            }}
+          >
+            版本
+          </Button>
         </div>
         {tab === 'files' && (
           <Button variant="ghost" size="icon-sm" aria-label="刷新文件列表" onClick={() => void refreshFiles()}>
@@ -158,8 +194,10 @@ export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Pr
             )}
           </div>
         </div>
-      ) : (
+      ) : tab === 'preview' ? (
         <PreviewPanel sessionId={sessionId} refreshKey={previewRefreshKey} />
+      ) : (
+        <VersionHistoryPanel sessionId={sessionId} focusVersion={focusedVersion} />
       )}
 
       {notice && <p className="shrink-0 border-t px-3 py-1.5 text-xs text-muted-foreground">{notice}</p>}

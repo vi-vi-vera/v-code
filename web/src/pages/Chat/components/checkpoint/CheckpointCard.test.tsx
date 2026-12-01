@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { sessionAPI } from '@/services/api/sessionAPI'
 import type { Checkpoint } from '@/services/api/types'
+import { VERSION_RESTORED_EVENT, VIEW_VERSION_DIFF_EVENT } from '@/utils/versionEvents'
 import { CheckpointCard } from './CheckpointCard'
 
 const ready: Checkpoint = {
@@ -33,6 +34,27 @@ describe('CheckpointCard', () => {
 
     fireEvent.click(confirm)
     await waitFor(() => expect(spy).toHaveBeenCalledWith('s1', 'v1'))
+  })
+
+  it('点查看改动广播要展开的版本号', () => {
+    const listener = vi.fn()
+    window.addEventListener(VIEW_VERSION_DIFF_EVENT, listener)
+    render(<CheckpointCard checkpoint={ready} sessionId="s1" />)
+    fireEvent.click(screen.getByLabelText('查看改动'))
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect((listener.mock.calls[0]![0] as CustomEvent<string>).detail).toBe('v1')
+    window.removeEventListener(VIEW_VERSION_DIFF_EVENT, listener)
+  })
+
+  it('恢复成功后广播刷新事件', async () => {
+    vi.spyOn(sessionAPI, 'restoreVersion').mockResolvedValue({ restoredFiles: 2 })
+    const listener = vi.fn()
+    window.addEventListener(VERSION_RESTORED_EVENT, listener)
+    render(<CheckpointCard checkpoint={ready} sessionId="s1" />)
+    fireEvent.click(screen.getByLabelText('恢复到此处'))
+    fireEvent.click(await screen.findByRole('button', { name: '确认恢复' }))
+    await waitFor(() => expect(listener).toHaveBeenCalled())
+    window.removeEventListener(VERSION_RESTORED_EVENT, listener)
   })
 
   it('存档失败时说明原因且不提供恢复按钮', () => {

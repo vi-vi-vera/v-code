@@ -85,6 +85,44 @@ export type Checkpoint = {
   failureReason: string | null
 }
 
+/** 版本历史列表里的一行（对应源码 VersionInfo 的精简版） */
+export type VersionInfo = {
+  versionId: string
+  conversationId: string
+  parentVersionId: string | null
+  status: 'ready' | 'failed'
+  filesCount: number
+  totalSize: number
+  durationMs: number
+  diffReady: boolean
+  failureReason: string | null
+  createdAt: string
+  /** 这一轮用户说的第一句话 */
+  title: string
+}
+
+export type VersionListResponse = { versions: VersionInfo[] }
+
+/** 差异结果里的一个文件；index 模式只给统计，file 模式才带正文 */
+export type VersionDiffFile = {
+  filePath: string
+  changeType: 'added' | 'modified' | 'deleted'
+  linesAdded: number
+  linesDeleted: number
+  isBinary: boolean
+  tooLarge: boolean
+  oldContent: string | null
+  newContent: string | null
+}
+
+export type VersionDiffResult = {
+  source: 'database' | 'archive'
+  mode: 'index' | 'file'
+  fromVersionId: string | null
+  files: VersionDiffFile[]
+  stats: { filesChanged: number; insertions: number; deletions: number }
+}
+
 export type Conversation = {
   conversationId: string
   threadId: string
