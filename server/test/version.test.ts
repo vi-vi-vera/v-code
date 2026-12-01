@@ -1,15 +1,15 @@
-import { gzipSync } from 'node:zlib'
 import { eq, sql } from 'drizzle-orm'
 import request from 'supertest'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { recoverStaleRuns } from '../src/agent/recovery.js'
 import { createApp } from '../src/app.js'
 import { createDb } from '../src/db/client.js'
-import { conversations, threads, versions } from '../src/db/schema.js'
+import { conversations, threads, versionFileChanges, versions } from '../src/db/schema.js'
 import type { ExecChunk, ExecOptions, SandboxProvider } from '../src/sandbox/types.js'
 import { createSnapshot, restoreSnapshot } from '../src/version/service.js'
 import { TEST_DATABASE_URL } from './global-setup.js'
 import { chatDeps, FakeSandbox } from './helpers.js'
+import { makeArchive } from './tar.js'
 
 const { db, pool } = createDb(TEST_DATABASE_URL)
 afterAll(() => pool.end())
@@ -56,17 +56,15 @@ async function seed() {
   return { app, projectId: project.projectId, threadId: thread!.id, conversationId: conversation!.id }
 }
 
-const gzipBase64 = () => gzipSync(Buffer.from('fake tar content')).toString('base64')
-
 beforeEach(async () => {
-  await db.execute(sql`truncate users, projects, threads, conversations, messages, claude_session_entries, versions cascade`)
+  await db.execute(sql`truncate users, projects, threads, conversations, messages, claude_session_entries, versions, version_file_changes cascade`)
 })
 
 describe('文件存档', () => {
   it('一轮结束后写入 ready 存档，命令照源码过滤大目录', async () => {
     const { projectId, conversationId } = await seed()
     const sandbox = new SnapshotSandbox()
-    const archive = gzipBase64()
+    const archive = makeArchive({ 'a.txt': 'hello\n', 'b.txt': 'world\n' })
     sandbox.outputs = [archive, '3\n']
 
     await createSnapshot(db, sandbox, { conversationId, projectId, durationMs: 4200 })
@@ -79,6 +77,42 @@ describe('文件存档', () => {
     expect(sandbox.calls[0]!.command).toContain('node_modules')
     expect(sandbox.calls[0]!.command).toContain('-size -10M')
     expect(sandbox.calls[0]!.command).toContain('base64 -w0')
+  })
+
+  it('连续两轮存档：父版本指向上一轮，差异清单落库', async () => {
+    const { projectId, threadId, conversationId } = await seed()
+    const [second] = await db
+      .insert(conversations)
+      .values({ threadId, model: 'test', status: 'completed' })
+      .returning()
+    const sandbox = new SnapshotSandbox()
+    sandbox.outputs = [
+      makeArchive({ 'a.txt': 'one\n' }),
+      '1\n',
+      makeArchive({ 'a.txt': 'two\n', 'b.txt': 'b\n' }),
+      '2\n',
+    ]
+
+    await createSnapshot(db, sandbox, { conversationId, projectId, durationMs: 1000 })
+    await createSnapshot(db, sandbox, { conversationId: second!.id, projectId, durationMs: 2000 })
+
+    const [first] = await db.select().from(versions).where(eq(versions.conversationId, conversationId))
+    const [next] = await db.select().from(versions).where(eq(versions.conversationId, second!.id))
+    expect(first!.parentVersionId).toBeNull()
+    expect(first!.diffReady).toBe(true)
+    expect(next!.parentVersionId).toBe(first!.id)
+    expect(next!.diffReady).toBe(true)
+
+    const changes = await db
+      .select()
+      .from(versionFileChanges)
+      .where(eq(versionFileChanges.versionId, next!.id))
+      .orderBy(versionFileChanges.path)
+    expect(changes.map((c) => [c.path, c.changeType])).toEqual([
+      ['a.txt', 'modified'],
+      ['b.txt', 'added'],
+    ])
+    expect(changes[0]).toMatchObject({ oldContent: 'one\n', newContent: 'two\n', linesAdded: 1, linesDeleted: 1 })
   })
 
   it('打包失败只记 failed，不影响对话', async () => {
@@ -98,7 +132,7 @@ describe('文件存档', () => {
   it('恢复先解压到临时目录再覆盖写，不清空工作目录', async () => {
     const { app, projectId, conversationId } = await seed()
     const sandbox = new SnapshotSandbox()
-    const archive = gzipBase64()
+    const archive = makeArchive({ 'a.txt': 'hello\n' })
     sandbox.outputs = [archive, '2\n']
     await createSnapshot(db, sandbox, { conversationId, projectId, durationMs: 1000 })
     const [row] = await db.select().from(versions).where(eq(versions.conversationId, conversationId))

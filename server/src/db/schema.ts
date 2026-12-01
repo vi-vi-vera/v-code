@@ -1,6 +1,7 @@
 import { relations, sql } from 'drizzle-orm'
 import {
   bigserial,
+  boolean,
   index,
   integer,
   jsonb,
@@ -145,6 +146,7 @@ export const messages = pgTable(
  * key 的其余部分（claude_project_key / claude_session_id / claude_subpath）由 SDK 决定。
  */
 export const versionStatus = pgEnum('version_status', ['ready', 'failed'])
+export const versionChangeType = pgEnum('version_change_type', ['added', 'modified', 'deleted'])
 
 /**
  * 一轮对话结束后的文件存档（对应源码 versions 表）。
@@ -161,6 +163,8 @@ export const versions = pgTable(
     projectId: uuid('project_id')
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 同一项目里上一条 ready 存档，作为默认 diff 的左边；首版为 null */
+    parentVersionId: uuid('parent_version_id'),
     /** 一轮耗时，源码 versions.duration */
     durationMs: integer('duration_ms').notNull().default(0),
     filesCount: integer('files_count').notNull().default(0),
@@ -169,6 +173,8 @@ export const versions = pgTable(
     /** base64 编码的 tar.gz；failed 时为空串 */
     archive: text('archive').notNull().default(''),
     status: versionStatus('status').notNull().default('ready'),
+    /** 与 parent 的差异是否已算好并写入 versionFileChanges */
+    diffReady: boolean('diff_ready').notNull().default(false),
     failureReason: text('failure_reason'),
     createdAt: createdAt(),
   },
@@ -176,6 +182,28 @@ export const versions = pgTable(
     unique('versions_conversation_unique').on(t.conversationId),
     index('idx_versions_project_created').on(t.projectId, t.createdAt),
   ],
+)
+
+/** 一条存档相对 parent 的逐文件差异（对应源码 file_changes 表，去掉 renamed/hunks） */
+export const versionFileChanges = pgTable(
+  'version_file_changes',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    versionId: uuid('version_id')
+      .notNull()
+      .references(() => versions.id, { onDelete: 'cascade' }),
+    path: text('path').notNull(),
+    changeType: versionChangeType('change_type').notNull(),
+    /** 二进制或超大文件不存正文，只给统计 */
+    oldContent: text('old_content'),
+    newContent: text('new_content'),
+    linesAdded: integer('lines_added').notNull().default(0),
+    linesDeleted: integer('lines_deleted').notNull().default(0),
+    isBinary: boolean('is_binary').notNull().default(false),
+    tooLarge: boolean('too_large').notNull().default(false),
+    createdAt: createdAt(),
+  },
+  (t) => [index('idx_version_file_changes_version').on(t.versionId)],
 )
 
 export const claudeSessionEntries = pgTable(

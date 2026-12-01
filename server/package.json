@@ -19,6 +19,7 @@
     "agent:try": "tsx scripts/agent-try.ts"
   },
   "dependencies": {
+    "diff": "^9.0.0",
     "dockerode": "^5.0.1",
     "drizzle-orm": "^0.45.4",
     "express": "^5.1.0",

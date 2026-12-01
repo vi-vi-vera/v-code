@@ -7,6 +7,7 @@ import { createHealthRouter } from './routes/health.js'
 import { createProjectsRouter } from './routes/projects.js'
 import { createPreviewRouter, createPreviewProxyRouter } from './routes/preview.js'
 import { createSessionsRouter } from './routes/sessions.js'
+import { createVersionsRouter } from './routes/versions.js'
 import { createWorkspacesRouter } from './routes/workspaces.js'
 import { createSessionStoreRouter } from './session-store/routes.js'
 
@@ -33,6 +34,8 @@ export function createApp(deps: ChatDeps) {
     app.use('/api', localUser(deps.db))
   }
   app.use('/api/projects', createProjectsRouter(deps.db))
+  // 版本列表 / diff 是只读的，放在会话路由之前，保证 /versions/diff 不会被 :versionId 吞掉
+  app.use('/api/sessions', createVersionsRouter(deps.db))
   app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))
   app.use('/api/workspaces', createWorkspacesRouter(deps.db, deps.sandbox, chat))
   app.use('/api/preview', createPreviewRouter(deps.db, deps.sandbox))

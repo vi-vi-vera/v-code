@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
-import { eq } from 'drizzle-orm'
+import { and, desc, eq, ne } from 'drizzle-orm'
 import type { Db } from '../db/client.js'
-import { versions } from '../db/schema.js'
+import { versionFileChanges, versions } from '../db/schema.js'
 import type { SandboxProvider } from '../sandbox/types.js'
 import { IGNORE_DIRS } from '../workspace/paths.js'
+import { compareArchives } from './diff.js'
 
 /**
  * 文件存档（对应源码 sandbox-file-sync.service.ts 的 captureSandboxSnapshot / syncCOSToSandbox）。
@@ -38,6 +39,38 @@ function message(err: unknown) {
   return err instanceof Error ? err.message : String(err)
 }
 
+/**
+ * 存档成功后算相对上一条 ready 存档的差异并落库。
+ * 差异只用于展示，算失败不能把一份好存档标成 failed，所以自己吞掉异常。
+ */
+async function recordChanges(db: Db, versionId: string, parentArchive: string | null, archive: string) {
+  try {
+    const { changes } = compareArchives(parentArchive, archive)
+    await db.transaction(async (tx) => {
+      // 同一轮重拍存档时，先清掉旧清单
+      await tx.delete(versionFileChanges).where(eq(versionFileChanges.versionId, versionId))
+      if (changes.length > 0) {
+        await tx.insert(versionFileChanges).values(
+          changes.map((change) => ({
+            versionId,
+            path: change.path,
+            changeType: change.changeType,
+            oldContent: change.oldContent,
+            newContent: change.newContent,
+            linesAdded: change.linesAdded,
+            linesDeleted: change.linesDeleted,
+            isBinary: change.isBinary,
+            tooLarge: change.tooLarge,
+          })),
+        )
+      }
+      await tx.update(versions).set({ diffReady: true }).where(eq(versions.id, versionId))
+    })
+  } catch (err) {
+    console.error('[version] 计算版本差异失败，存档仍可用', message(err))
+  }
+}
+
 /** 一轮正常结束后给沙箱文件拍张照片。失败只记一条 failed，不影响对话已经完成 */
 export async function createSnapshot(
   db: Db,
@@ -64,13 +97,51 @@ export async function createSnapshot(
     const counted = await runCommand(sandbox, params.projectId, `cd ${WORKDIR} && ${findFiles()} | wc -l`)
     const filesCount = Number.parseInt(counted.stdout.trim(), 10) || 0
 
-    await db
+    // 默认 diff 的左边是同一项目里上一条成功的存档；排除自己，重拍时不会把自己当 parent
+    const [parent] = await db
+      .select({ id: versions.id, archive: versions.archive })
+      .from(versions)
+      .where(
+        and(
+          eq(versions.projectId, params.projectId),
+          eq(versions.status, 'ready'),
+          ne(versions.conversationId, params.conversationId),
+        ),
+      )
+      .orderBy(desc(versions.createdAt))
+      .limit(1)
+
+    const values = {
+      ...base,
+      archive,
+      filesCount,
+      totalSize: bytes.length,
+      status: 'ready' as const,
+      failureReason: null,
+      parentVersionId: parent?.id ?? null,
+      diffReady: false,
+    }
+    const [row] = await db
       .insert(versions)
-      .values({ ...base, archive, filesCount, totalSize: bytes.length, status: 'ready', failureReason: null })
+      .values(values)
       .onConflictDoUpdate({
         target: versions.conversationId,
-        set: { archive, filesCount, totalSize: bytes.length, status: 'ready', failureReason: null, durationMs: params.durationMs },
+        // id 不变，只刷新内容与统计；差异在下面重新算
+        set: {
+          archive,
+          filesCount,
+          totalSize: bytes.length,
+          status: 'ready',
+          failureReason: null,
+          durationMs: params.durationMs,
+          parentVersionId: parent?.id ?? null,
+          diffReady: false,
+        },
       })
+      .returning({ id: versions.id })
+    if (!row) throw new Error('写入存档后没有拿到版本 id')
+
+    await recordChanges(db, row.id, parent?.archive ?? null, archive)
   } catch (err) {
     // 存档失败（包括会话已被删除、连失败记录都写不进去）不能影响已经跑完的这一轮
     try {
@@ -79,7 +150,13 @@ export async function createSnapshot(
         .values({ ...base, status: 'failed', failureReason: message(err).slice(0, 500) })
         .onConflictDoUpdate({
           target: versions.conversationId,
-          set: { status: 'failed', failureReason: message(err).slice(0, 500), archive: '', durationMs: params.durationMs },
+          set: {
+            status: 'failed',
+            failureReason: message(err).slice(0, 500),
+            archive: '',
+            durationMs: params.durationMs,
+            diffReady: false,
+          },
         })
     } catch (writeErr) {
       console.error('[version] 记录存档失败时出错', writeErr)
