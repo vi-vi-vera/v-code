@@ -59,10 +59,11 @@ v-code/
 │   │   ├── sandbox/     沙箱接口与 Docker 实现（含工作区文件读写、容器 IP 查询）
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
 │   │   ├── version/     每轮结束后的文件存档打包与恢复、tar 解析与逐文件差异计算
+│   │   ├── deploy/      静态网站发布：构建计划、产物解包、部署记录与站点地址
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、聊天、取消
+│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则，独立的依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -140,6 +141,11 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | POST | `/api/preview/:sessionId/start` | 按启动清单后台拉起 dev server（幂等）；`?force=1` 重启 |
 | POST | `/api/preview/:sessionId/stop` | 停止预览服务 |
 | ALL | `/preview/:projectId/*` | 同源反代到沙箱 dev server，iframe 用；未启动 503、沙箱不可达 502 |
+| POST | `/api/deploy/:sessionId` | 一键发布静态站点（202 立刻返回 building 记录，后台构建；项目有对话在跑时 423） |
+| GET | `/api/deploy/:sessionId` | 部署历史、站点地址与当前生效记录 |
+| GET | `/api/deploy/:sessionId/status/:deploymentId` | 轮询构建状态（`building` / `success` / `failed` / `offline`） |
+| POST | `/api/deploy/:sessionId/:deploymentId/offline` | 下线站点（历史与产物保留） |
+| GET | `/deploy/:hash/*` | 已发布站点的静态文件，**不需要登录**；HTML 补前缀与 `<base>`，SPA 回退到 index.html |
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
@@ -248,7 +254,9 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 10b. 实时预览：`.vcode.json` 启动清单、平台自动后台启动 dev server、同源路径反代 `/preview/{projectId}/`、iframe 与状态轮询；没有 `package.json` 的纯 HTML 项目由内置静态文件服务兜底（原理与操作见 [第 10b 步学习文档](docs/learn/10b-live-preview.md)；首版不代理 HMR 的 WebSocket，改完代码点刷新）
 - [x] 11a. 版本管理（后端）：每轮存档自动计算逐文件改动清单、版本列表与差异接口、真实沙箱验证恢复到旧版且不清空工作区（原理与操作见 [第 11a 步学习文档](docs/learn/11a-version-diff.md)）
 - [x] 11b. 版本管理（前端）：右侧「版本」tab 列出所有存档并二次确认恢复、Monaco 左右对照逐文件差异、存档卡片「查看改动」自动跳转到对应版本、恢复后统一刷新文件树与预览（原理与操作见 [第 11b 步学习文档](docs/learn/11b-version-history.md)；一次只对照一个文件，默认与上一版比）
-- [ ] 之后：发布用户的静态网站、MCP/Skill、OpenSandbox、容器部署
+- [x] 12a. 静态网站发布（后端）：沙箱内构建、数据库逐文件存产物、同源地址 `/deploy/{hash}/` 公开访问、SPA 回退、部署历史/重新部署/下线、真实 Vite 项目在 Docker 沙箱里跑通（原理与操作见 [第 12a 步学习文档](docs/learn/12a-static-deploy.md)）
+- [ ] 12b. 静态网站发布（前端）：右侧「发布」tab、状态轮询、历史与下线交互（尚未开工）
+- [ ] 之后：MCP/Skill、OpenSandbox、容器部署
 
 ## 学习文档
 
