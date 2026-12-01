@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { deployAPI } from '@/services/api/deployAPI'
 import { fileAPI } from '@/services/api/fileAPI'
 import { versionAPI } from '@/services/api/versionAPI'
 import { useSessionStore } from '@/stores/sessionStore'
@@ -30,6 +31,10 @@ vi.mock('@/services/api/previewAPI', () => ({
 
 vi.mock('@/services/api/versionAPI', () => ({
   versionAPI: { listVersions: vi.fn(), getDiff: vi.fn() },
+}))
+
+vi.mock('@/services/api/deployAPI', () => ({
+  deployAPI: { publish: vi.fn(), listDeployments: vi.fn(), getStatus: vi.fn(), offline: vi.fn() },
 }))
 
 const listFiles = vi.mocked(fileAPI.listFiles)
@@ -86,6 +91,7 @@ beforeEach(() => {
   syncFiles.mockResolvedValue({ syncedFiles: 1, failedFiles: 0, deletedFiles: 0, failedDeletes: 0, errors: [] })
   listVersions.mockResolvedValue({ versions: versionRows })
   getDiff.mockResolvedValue(diffIndex)
+  vi.mocked(deployAPI.listDeployments).mockResolvedValue({ deployments: [], hash: 'abc123', url: '/deploy/abc123/', activeDeploymentId: null })
 })
 
 async function openFile() {
@@ -142,6 +148,14 @@ describe('工作区面板', () => {
     await waitFor(() => expect(getDiff).toHaveBeenCalledWith('p1', { to: 'v1' }))
     expect(screen.getByRole('button', { name: '返回版本列表' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '版本' })).toHaveClass('bg-secondary')
+  })
+
+  it('切到发布 tab 显示发布面板', async () => {
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: '发布' }))
+    expect(await screen.findByText(/还没有发布记录/)).toBeInTheDocument()
+    expect(deployAPI.listDeployments).toHaveBeenCalledWith('p1')
+    expect(screen.getByRole('button', { name: '发布' })).toHaveClass('bg-secondary')
   })
 
   it('宽度由外部传入，拖动文件树分隔条会回调', () => {

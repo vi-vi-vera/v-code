@@ -31,6 +31,31 @@ export type PreviewState = {
   error: string | null
 }
 
+/** 第 12a 步静态网站发布记录 */
+export type DeploymentStatus = 'building' | 'success' | 'failed' | 'offline'
+export type DeploymentInfo = {
+  id: string
+  projectId: string
+  hash: string
+  url: string
+  status: DeploymentStatus
+  fileCount: number
+  totalSize: number
+  buildCommand: string | null
+  outputDir: string | null
+  error: string | null
+  createdAt: string
+  completedAt: string | null
+}
+/** 一键发布立刻返回 building 记录，构建在后台跑 */
+export type StartDeployment = { deploymentId: string; hash: string; url: string; status: 'building' }
+export type DeploymentList = {
+  deployments: DeploymentInfo[]
+  hash: string
+  url: string
+  activeDeploymentId: string | null
+}
+
 /** 第 10a 步工作区文件（路径相对沙箱的 /workspace） */
 export type WorkspaceFile = { path: string; size: number }
 export type WorkspaceFileContent = { path: string; content: string; size: number; truncated: boolean }

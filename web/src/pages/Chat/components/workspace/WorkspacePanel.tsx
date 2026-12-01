@@ -7,6 +7,7 @@ import type { WorkspaceFile } from '@/services/api/types'
 import { useSessionStore } from '@/stores/sessionStore'
 import { VERSION_RESTORED_EVENT, VIEW_VERSION_DIFF_EVENT } from '@/utils/versionEvents'
 import { CodeEditor, languageFromPath } from './CodeEditor'
+import { DeployPanel } from './DeployPanel'
 import { FileTree } from './FileTree'
 import { PreviewPanel } from './PreviewPanel'
 import { ResizeHandle } from './ResizeHandle'
@@ -21,9 +22,9 @@ type Props = {
   onTreeResize: (deltaX: number) => void
 }
 
-type Tab = 'files' | 'preview' | 'history'
+type Tab = 'files' | 'preview' | 'history' | 'deploy'
 
-/** 右侧工作区：文件树 + 编辑器、实时预览、版本历史三个 tab。 */
+/** 右侧工作区：文件树 + 编辑器、实时预览、版本历史、静态发布四个 tab。 */
 export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Props) {
   const isChatRunning = useSessionStore((s) => s.isChatRunning)
   const [tab, setTab] = useState<Tab>('files')
@@ -155,6 +156,9 @@ export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Pr
           >
             版本
           </Button>
+          <Button size="sm" variant={tab === 'deploy' ? 'secondary' : 'ghost'} onClick={() => setTab('deploy')}>
+            发布
+          </Button>
         </div>
         {tab === 'files' && (
           <Button variant="ghost" size="icon-sm" aria-label="刷新文件列表" onClick={() => void refreshFiles()}>
@@ -196,8 +200,10 @@ export function WorkspacePanel({ sessionId, width, treeWidth, onTreeResize }: Pr
         </div>
       ) : tab === 'preview' ? (
         <PreviewPanel sessionId={sessionId} refreshKey={previewRefreshKey} />
-      ) : (
+      ) : tab === 'history' ? (
         <VersionHistoryPanel sessionId={sessionId} focusVersion={focusedVersion} />
+      ) : (
+        <DeployPanel sessionId={sessionId} />
       )}
 
       {notice && <p className="shrink-0 border-t px-3 py-1.5 text-xs text-muted-foreground">{notice}</p>}
