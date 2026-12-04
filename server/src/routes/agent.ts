@@ -3,7 +3,9 @@ import { Router, type Response } from 'express'
 import { z } from 'zod'
 import { DRAFT_THREAD_ID, NotFoundError, ProjectBusyError, type ChatService } from '../agent/chat.js'
 import type { UIChunk } from '../agent/ui-stream.js'
+import type { Db } from '../db/client.js'
 import { HttpError, parseBody, sendSuccess } from '../http.js'
+import { resolveSelectedTools } from '../tools/service.js'
 
 /** AI SDK UI 消息流约定的响应头（与 ai 包中的 UI_MESSAGE_STREAM_HEADERS 一致） */
 const UI_STREAM_HEADERS = {
@@ -21,23 +23,28 @@ const chatBody = z.object({
   threadId: z.union([z.literal(DRAFT_THREAD_ID), z.uuid()]).optional(),
   prompt: z.string().trim().min(1).max(100_000),
   model: z.string().min(1).optional(),
+  /** 本轮勾选的用户级 MCP / Skill 安装 id（字段名与源码一致） */
+  selectedMcpInstallationIds: z.array(z.uuid()).max(20).optional(),
+  selectedSkillIds: z.array(z.uuid()).max(20).optional(),
 })
 
 /**
  * POST /api/agent/sandbox/chat（路径与请求体字段与源码一致）
  * 以 SSE 返回 AI SDK UI 消息流：每条 data: {JSON}\n\n，最后 data: [DONE]\n\n
  */
-export function createAgentRouter(chat: ChatService) {
+export function createAgentRouter(chat: ChatService, db: Db) {
   const router = Router()
 
   router.post('/sandbox/chat', async (req, res) => {
     const body = parseBody(chatBody, req.body)
     const traceId = randomUUID()
+    // 勾选的工具必须属于当前用户且仍处已安装状态；非法 id 在开跑前就挡掉
+    const tools = await resolveSelectedTools(db, req.userId, body.selectedMcpInstallationIds, body.selectedSkillIds)
 
     let started
     try {
       started = await chat.start(
-        { userId: req.userId, projectId: body.sessionId, threadId: body.threadId, prompt: body.prompt, model: body.model, traceId },
+        { userId: req.userId, projectId: body.sessionId, threadId: body.threadId, prompt: body.prompt, model: body.model, traceId, tools },
       )
     } catch (err) {
       if (err instanceof ProjectBusyError) {

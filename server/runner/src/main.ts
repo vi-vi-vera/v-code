@@ -2,6 +2,7 @@ import { query } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentEvent, AgentRunInput } from '../../src/agent-event.js'
 import { previewSystemPrompt } from './project-rules.js'
 import { buildSessionOptions } from './session.js'
+import { buildToolOptions } from './tools.js'
 import { ClaudeEventTranslator } from './translate.js'
 
 const WORKSPACE = process.env.VCODE_WORKSPACE ?? '/workspace'
@@ -28,6 +29,8 @@ async function main() {
   const translator = new ClaudeEventTranslator()
   const abortController = new AbortController()
   process.once('SIGTERM', () => abortController.abort())
+  // 本轮勾选的 Skill 先落盘，MCP 配置与 settingSources 由这里决定
+  const toolOptions = await buildToolOptions(input)
 
   let finishEvent: AgentEvent | undefined
   for await (const message of query({
@@ -36,6 +39,7 @@ async function main() {
       cwd: WORKSPACE,
       model: input.model,
       ...buildSessionOptions(input),
+      ...toolOptions,
       abortController,
       includePartialMessages: true,
       // 让 AI 按平台约定生成可预览的项目（固定 index.html、相对路径、.vcode.json 模板）
@@ -43,8 +47,6 @@ async function main() {
       // 沙箱本身就是隔离边界，在里面放行所有工具，不再逐个询问
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
-      // 不读取容器里的用户/项目级配置，行为只由这里的参数决定
-      settingSources: [],
       stderr: (data) => process.stderr.write(data),
     },
   })) {

@@ -293,6 +293,53 @@ export const claudeSessionEntries = pgTable(
   ],
 )
 
+/** 用户安装的 MCP 连接器。与项目无关，同一用户的所有项目共用（对应源码 user_mcp_installations）。 */
+export const mcpInstallations = pgTable(
+  'mcp_installations',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** 内置目录 id；自定义安装为 null */
+    catalogId: text('catalog_id'),
+    /** 同时作为传给 SDK 的 mcpServers 键名，会出现在 mcp__{name}__{tool} 工具名里 */
+    name: text('name').notNull(),
+    command: text('command').notNull(),
+    args: jsonb('args').$type<string[]>().notNull(),
+    env: jsonb('env').$type<Record<string, string>>().notNull(),
+    /** 与源码一致：软删，installed / uninstalled */
+    status: text('status').notNull().default('installed'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('mcp_installations_user_name_unique').on(t.userId, t.name),
+    index('idx_mcp_installations_user_status').on(t.userId, t.status),
+  ],
+)
+
+/** 用户安装的 Skill。正文是安装时从内置目录复制的 SKILL.md 快照，运行时不再依赖目录。 */
+export const skillInstallations = pgTable(
+  'skill_installations',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    skillId: text('skill_id').notNull(),
+    name: text('name').notNull(),
+    content: text('content').notNull(),
+    status: text('status').notNull().default('installed'),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    unique('skill_installations_user_skill_unique').on(t.userId, t.skillId),
+    index('idx_skill_installations_user_status').on(t.userId, t.status),
+  ],
+)
+
 // 关系声明：只影响 drizzle 的关联查询（with: {...}），不改变数据库结构
 export const threadsRelations = relations(threads, ({ one }) => ({
   project: one(projects, { fields: [threads.projectId], references: [projects.id] }),

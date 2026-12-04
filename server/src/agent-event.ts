@@ -7,6 +7,9 @@
  * 这个文件会被打包进 runner，所以只能放类型和纯函数，不能引用 server 的其他模块。
  */
 
+/** 内置演示 MCP server 在沙箱里的位置。runner 启动时写入 /tmp，不污染 /workspace。 */
+export const DEMO_MCP_PATH = '/tmp/vcode-mcp/demo.mjs'
+
 export type AgentRunInput = {
   prompt: string
   model: string
@@ -19,6 +22,10 @@ export type AgentRunInput = {
   resumeSessionId?: string
   /** 没有 sessionId 但有记录时，接着最近一次会话（对应源码 continueSession → options.continue） */
   continueSession?: boolean
+  /** 本轮勾选的 MCP 连接器：键是连接器名，值是 SDK 的 stdio 配置 */
+  mcpServers?: Record<string, { command: string; args?: string[]; env?: Record<string, string> }>
+  /** 本轮勾选的 Skill：runner 把正文写成 SKILL.md 后再启动 SDK */
+  skills?: Array<{ name: string; content: string }>
 }
 
 export type AgentEvent =

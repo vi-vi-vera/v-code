@@ -33,7 +33,7 @@ export type PreviewManifest = z.infer<typeof manifestSchema> & {
 }
 
 // 与源码一致：只允许包管理器/解释器作为命令开头，避免清单里塞任意 shell
-const ALLOWED_BINARIES = new Set([
+export const ALLOWED_BINARIES = new Set([
   'npm', 'pnpm', 'yarn', 'npx', 'node', 'python', 'python3', 'pip', 'pip3', 'uv', 'uvicorn', 'go', 'bun', 'echo', 'env',
 ])
 

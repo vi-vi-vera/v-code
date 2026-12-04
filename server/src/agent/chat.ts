@@ -7,6 +7,7 @@ import type { SandboxProvider } from '../sandbox/types.js'
 import type { SessionStoreRepository } from '../session-store/repository.js'
 import type { SessionStoreTokens } from '../session-store/token.js'
 import type { AuthService } from '../auth/service.js'
+import type { ResolvedTools } from '../tools/service.js'
 import { createSnapshot } from '../version/service.js'
 import {
   buildPromptWithHistory,
@@ -58,6 +59,8 @@ export type StartChatParams = {
   prompt: string
   model?: string
   traceId: string
+  /** 本轮勾选的 MCP / Skill，由路由校验后传入 */
+  tools?: ResolvedTools
 }
 
 export type StartedChat = {
@@ -146,6 +149,7 @@ export function createChatService(deps: ChatDeps) {
     thread: typeof threads.$inferSelect
     hasPreviousConversation: boolean
     signal: AbortSignal
+    tools?: ResolvedTools
   }): AsyncIterable<UIChunk> {
     const startedAt = Date.now()
     const scope = { projectId: ctx.projectId, threadId: ctx.thread.id }
@@ -185,6 +189,8 @@ export function createChatService(deps: ChatDeps) {
         sessionStore,
         ...(d.resumeSessionId ? { resumeSessionId: d.resumeSessionId } : {}),
         ...(d.continueSession ? { continueSession: true } : {}),
+        ...(ctx.tools?.mcpServers ? { mcpServers: ctx.tools.mcpServers } : {}),
+        ...(ctx.tools?.skills ? { skills: ctx.tools.skills } : {}),
       })
 
       // 第一次尝试。resume/continue 时，开头的错误先压住：如果是“会话记录接不上”，降级重试，不让用户看到
