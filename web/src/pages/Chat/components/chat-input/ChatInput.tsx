@@ -2,6 +2,7 @@ import { ArrowUp, Square } from 'lucide-react'
 import { useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { ToolsPopover } from './ToolsPopover'
 
 type ChatInputProps = {
   /** 返回 false 表示没发出去（例如建项目失败），保留输入框内容 */
@@ -59,7 +60,8 @@ export function ChatInput({ onSubmit, onStop, isStreaming = false, placeholder =
         onCompositionStart={() => (isComposingRef.current = true)}
         onCompositionEnd={() => (isComposingRef.current = false)}
       />
-      <div className="flex justify-end">
+      <div className="flex items-center justify-between gap-2">
+        <ToolsPopover />
         {isStreaming ? (
           <Button type="button" size="icon-sm" className="rounded-full" aria-label="停止" onClick={onStop}>
             <Square className="size-3 fill-current" />

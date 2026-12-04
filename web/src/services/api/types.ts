@@ -174,3 +174,43 @@ export type Session = ProjectSummary & {
   conversations: Conversation[]
   streamStatus: StreamStatus
 }
+
+// ---------- 第 13b 步：用户级 MCP / Skill 工具 ----------
+
+export type McpCatalogItem = {
+  catalogId: string
+  name: string
+  description: string
+  command: string
+  args: string[]
+}
+
+export type SkillCatalogItem = {
+  skillId: string
+  name: string
+  description: string
+}
+
+export type InstalledMcp = {
+  installationId: string
+  catalogId: string | null
+  name: string
+  command: string
+  args: string[]
+  env: Record<string, string>
+  createdAt: string
+}
+
+export type InstalledSkill = {
+  installationId: string
+  skillId: string
+  name: string
+  createdAt: string
+}
+
+export type CustomMcpInput = {
+  name: string
+  command: string
+  args: string[]
+  env: Record<string, string>
+}

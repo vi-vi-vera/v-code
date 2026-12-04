@@ -7,6 +7,7 @@ import { agentAPI } from '@/services/api/agentAPI'
 import { sessionAPI } from '@/services/api/sessionAPI'
 import { UNAUTHORIZED_EVENT, type ChatMessage } from '@/services/api/types'
 import { useSessionStore } from '@/stores/sessionStore'
+import { buildChatBody } from '@/utils/chatBody'
 import { reconcilePersistedMessages } from '@/utils/chatMessageReconciliation'
 import { DRAFT_THREAD_ID, flattenConversationMessages } from '@/utils/tools'
 
@@ -76,13 +77,10 @@ export function useAgent(sessionId: string) {
     transport: new DefaultChatTransport({
       api: agentAPI.getChatUrl(),
       fetch: customFetch,
-      // 请求体字段与源码一致（本步只用到 sessionId / threadId / prompt）
+      // 请求体字段与源码一致；本轮勾选的 MCP / Skill 由 toolsStore 提供
       prepareSendMessagesRequest: ({ messages: all, id }) => {
         setError(null)
-        const [targetSessionId, threadId] = id.split(';')
-        const last = all[all.length - 1]
-        const prompt = (last?.parts ?? []).flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n')
-        return { body: { sessionId: targetSessionId, prompt, ...(threadId ? { threadId } : {}) } }
+        return buildChatBody(id, all)
       },
     }),
     onFinish: ({ message, finishReason }) => {

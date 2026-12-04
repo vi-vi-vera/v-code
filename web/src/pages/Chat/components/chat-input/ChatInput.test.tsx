@@ -45,4 +45,9 @@ describe('ChatInput', () => {
     fireEvent.click(screen.getByLabelText('停止'))
     expect(onStop).toHaveBeenCalled()
   })
+
+  it('工具栏有工具选择按钮', () => {
+    setup()
+    expect(screen.getByRole('button', { name: '选择工具' })).toBeInTheDocument()
+  })
 })
