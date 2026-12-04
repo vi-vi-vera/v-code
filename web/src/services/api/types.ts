@@ -214,3 +214,34 @@ export type CustomMcpInput = {
   args: string[]
   env: Record<string, string>
 }
+
+// ---------- 第 14 步：用量统计 ----------
+
+export type UsageTotals = {
+  turns: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+  durationMs: number
+}
+
+export type UsageByProject = UsageTotals & { projectId: string; projectName: string }
+
+export type UsageRecentTurn = {
+  conversationId: string
+  projectId: string
+  projectName: string
+  status: string
+  model: string
+  createdAt: string
+  durationMs: number
+  inputTokens: number
+  outputTokens: number
+  cacheReadTokens: number
+}
+
+export type UsageSummary = {
+  totals: UsageTotals
+  byProject: UsageByProject[]
+  recent: UsageRecentTurn[]
+}

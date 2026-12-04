@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { projectAPI } from '@/services/api/projectAPI'
 import { sessionAPI } from '@/services/api/sessionAPI'
 import type { ProjectSummary } from '@/services/api/types'
+import { UsageSummary } from './components/UsageSummary'
 
 const PAGE_SIZE = 20
 
@@ -113,6 +114,8 @@ export function ProjectsPage() {
           <UserMenu />
         </div>
       </div>
+
+      <UsageSummary />
 
       {!loading && projects.length === 0 && <p className="text-sm text-muted-foreground">还没有项目，去首页新建一个吧</p>}
 
