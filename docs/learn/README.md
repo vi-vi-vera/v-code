@@ -22,5 +22,6 @@
 | 12a | [静态网站发布（后端）](12a-static-deploy.md) | 两条发布链路的区分、同源路径反代替代子域名、数据库逐文件存产物、保留二进制的 tar 解包、三档构建计划、构建日志与产物 stdout 分离、Vite `--base` 与 HTML 改写幂等、并发去重、真实 Docker 沙箱验证 |
 | 12b | [静态网站发布（前端）](12b-deploy-panel.md) | 发布 tab、状态轮询与切回续轮询、受控 Popover 下线确认、站点地址由后端下发、避免按钮重名、与源码 SSE 日志流的取舍 |
 | 13a | [MCP / Skill 用户级安装（后端）](13a-mcp-skill.md) | MCP 与 Skill 的生活类比、SDK 原生 `mcpServers` / `skills` / `settingSources`、真实沙箱七组对照实验、每轮清理 Skill 残留、迁移只追加 0007、用户级归属与命令白名单、stdin 协议扩展、真实模型端到端验证 |
+| 13b | [输入框工具选择器（前端）](13b-toolbox.md) | 一个 Popover 里「技能 / 连接器」两页、目录与已安装合并、点选即安装并自动勾选、自定义 stdio 连接器只属于连接器页、zustand 选择状态、`buildChatBody` 纯函数、请求体带两个 id 数组、按钮数量角标、与源码及内部依赖的取舍 |
 
 后续每完成一步，会在这里追加一篇。

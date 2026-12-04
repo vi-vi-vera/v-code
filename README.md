@@ -78,10 +78,10 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具、存档卡片与右侧工作区：文件 / 预览 / 版本 / 发布）
+│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具卡片、存档卡片、输入框工具下拉与右侧工作区：文件 / 预览 / 版本 / 发布）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
-│       ├── stores/      全局状态（zustand）：会话、登录用户
-│       ├── services/api/  调用后端接口，统一解包响应
+│       ├── stores/      全局状态（zustand）：会话、登录用户、本轮工具勾选
+│       ├── services/api/  调用后端接口，统一解包响应（含用户级 MCP / Skill 安装）
 │       ├── components/  ui、ai-elements、UserMenu（当前用户与退出）
 │       └── utils/       消息展开与合并、工具参数解析、耗时格式化
 ├── deploy/              部署：两个镜像、nginx 配置、compose 清单、一键部署与备份脚本
@@ -264,7 +264,7 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 12a. 静态网站发布（后端）：沙箱内构建、数据库逐文件存产物、同源地址 `/deploy/{hash}/` 公开访问、SPA 回退、部署历史/重新部署/下线、真实 Vite 项目在 Docker 沙箱里跑通（原理与操作见 [第 12a 步学习文档](docs/learn/12a-static-deploy.md)）
 - [x] 12b. 静态网站发布（前端）：右侧「发布」tab 一键发布与 2 秒进度轮询、站点地址新窗口打开、部署历史、重新发布与二次确认下线（原理与操作见 [第 12b 步学习文档](docs/learn/12b-deploy-panel.md)；不展示构建日志，站点公开可访问）
 - [x] 13a. MCP/Skill 用户级安装（后端）：用户级安装与归属校验、内置目录与命令白名单、本轮勾选随 stdin 进沙箱、runner 写 SKILL.md 并注入 MCP 配置，真实沙箱里 AI 调用 `mcp__vcode-demo__ping` 返回 `PONG`、通过 `Skill` 工具加载内置手册（原理与操作见 [第 13a 步学习文档](docs/learn/13a-mcp-skill.md)；界面留到 13b，首版只支持 stdio MCP、不存密钥）
-- [ ] 13b. 前端工具箱：连接器 / 技能安装与勾选（待开工）
+- [x] 13b. 前端工具选择器：输入框「工具」按钮 + 一个下拉里「技能 / 连接器」两页（搜索、点选即安装并勾选、移除、自定义 stdio 连接器只属于连接器页）、已选数量角标、请求体带两个 id 数组（原理与操作见 [第 13b 步学习文档](docs/learn/13b-toolbox.md)；不做大弹窗、市场分类与密钥界面）
 - [ ] 之后：OpenSandbox、容器部署、GitHub 导入推送、协作者、用量统计
 
 ## 学习文档
