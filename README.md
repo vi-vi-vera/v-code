@@ -60,11 +60,12 @@ v-code/
 │   │   ├── session-store/  AI 会话记录的存储：回调接口、签名 token
 │   │   ├── version/     每轮结束后的文件存档打包与恢复、tar 解析与逐文件差异计算
 │   │   ├── deploy/      静态网站发布：构建计划、产物解包、部署记录与站点地址
+│   │   ├── tools/       MCP / Skill 内置目录、用户级安装记录与本轮勾选解析
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、聊天、取消
-│   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则，独立的依赖，打包进沙箱镜像）
+│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、工具安装、聊天、取消
+│   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则、本轮 MCP/Skill 注入，独立依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
 │   ├── scripts/         辅助脚本（启动本地数据库、执行迁移、体验 AI）
@@ -146,7 +147,13 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | GET | `/api/deploy/:sessionId/status/:deploymentId` | 轮询构建状态（`building` / `success` / `failed` / `offline`） |
 | POST | `/api/deploy/:sessionId/:deploymentId/offline` | 下线站点（历史与产物保留） |
 | GET | `/deploy/:hash/*` | 已发布站点的静态文件，**不需要登录**；HTML 补前缀与 `<base>`，SPA 回退到 index.html |
-| POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
+| GET | `/api/agent/mcps/catalog` / `/api/agent/skills/catalog` | 内置 MCP 连接器 / Skill 目录（Skill 目录不下发正文） |
+| GET | `/api/agent/mcps/installed` / `/api/agent/skills/installed` | 当前用户已安装的连接器 / 技能（不含别人的记录，也不含 Skill 正文） |
+| POST | `/api/agent/mcps/install` | 按目录安装 `{catalogId}`；重复安装覆盖回已安装 |
+| POST | `/api/agent/mcps/install-custom` | 自定义 stdio 连接器 `{name, command, args?, env?}`；命令必须在预览清单白名单内 |
+| POST | `/api/agent/skills/install` | 按目录安装 `{skillId}`；SKILL.md 正文快照存数据库 |
+| DELETE | `/api/agent/mcps/install/:installationId` / `/api/agent/skills/install/:installationId` | 移除安装（软删） |
+| POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?, selectedMcpInstallationIds?, selectedSkillIds?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。两个 `selected*` 是本轮勾选的安装 id，必须属于当前用户且仍已安装，否则 400。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
 | GET | `/api/auth/github` | 生成 state 后 302 跳到 GitHub 授权页 |
@@ -256,7 +263,9 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 11b. 版本管理（前端）：右侧「版本」tab 列出所有存档并二次确认恢复、Monaco 左右对照逐文件差异、存档卡片「查看改动」自动跳转到对应版本、恢复后统一刷新文件树与预览（原理与操作见 [第 11b 步学习文档](docs/learn/11b-version-history.md)；一次只对照一个文件，默认与上一版比）
 - [x] 12a. 静态网站发布（后端）：沙箱内构建、数据库逐文件存产物、同源地址 `/deploy/{hash}/` 公开访问、SPA 回退、部署历史/重新部署/下线、真实 Vite 项目在 Docker 沙箱里跑通（原理与操作见 [第 12a 步学习文档](docs/learn/12a-static-deploy.md)）
 - [x] 12b. 静态网站发布（前端）：右侧「发布」tab 一键发布与 2 秒进度轮询、站点地址新窗口打开、部署历史、重新发布与二次确认下线（原理与操作见 [第 12b 步学习文档](docs/learn/12b-deploy-panel.md)；不展示构建日志，站点公开可访问）
-- [ ] 之后：MCP/Skill、OpenSandbox、容器部署
+- [x] 13a. MCP/Skill 用户级安装（后端）：用户级安装与归属校验、内置目录与命令白名单、本轮勾选随 stdin 进沙箱、runner 写 SKILL.md 并注入 MCP 配置，真实沙箱里 AI 调用 `mcp__vcode-demo__ping` 返回 `PONG`、通过 `Skill` 工具加载内置手册（原理与操作见 [第 13a 步学习文档](docs/learn/13a-mcp-skill.md)；界面留到 13b，首版只支持 stdio MCP、不存密钥）
+- [ ] 13b. 前端工具箱：连接器 / 技能安装与勾选（待开工）
+- [ ] 之后：OpenSandbox、容器部署、GitHub 导入推送、协作者、用量统计
 
 ## 学习文档
 
