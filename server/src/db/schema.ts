@@ -340,6 +340,33 @@ export const skillInstallations = pgTable(
   ],
 )
 
+/** 第 15 步：Git 导入任务。项目先建成，clone 在后台跑，前端按状态轮询；失败保留项目。 */
+export const importJobStatus = pgEnum('import_job_status', ['pending', 'running', 'success', 'failed'])
+
+export const projectImportJobs = pgTable(
+  'project_import_jobs',
+  {
+    id: id(),
+    projectId: uuid('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    /** 只存公开仓库 URL，不放任何凭证 */
+    sourceUrl: text('source_url').notNull(),
+    branch: text('branch'),
+    status: importJobStatus('status').notNull().default('pending'),
+    error: text('error'),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    completedAt: timestamp('completed_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('idx_project_import_jobs_project_created').on(t.projectId, t.createdAt),
+    uniqueIndex('unique_active_project_import_job')
+      .on(t.projectId)
+      .where(sql`${t.status} in ('pending', 'running')`),
+  ],
+)
+
 // 关系声明：只影响 drizzle 的关联查询（with: {...}），不改变数据库结构
 export const threadsRelations = relations(threads, ({ one }) => ({
   project: one(projects, { fields: [threads.projectId], references: [projects.id] }),

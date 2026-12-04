@@ -1,9 +1,9 @@
-import { and, desc, eq, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { Router } from 'express'
 import { z } from 'zod'
 import type { ChatService } from '../agent/chat.js'
 import type { Db } from '../db/client.js'
-import { conversations, projects, threads } from '../db/schema.js'
+import { conversations, projectImportJobs, projects, threads } from '../db/schema.js'
 import { HttpError, parseBody, sendSuccess } from '../http.js'
 
 /**
@@ -78,7 +78,25 @@ export function createProjectsRouter(db: Db) {
         .offset(offset),
       db.select({ total: sql<number>`count(*)::int` }).from(projects).where(where),
     ])
-    sendSuccess(res, { projects: rows.map(formatProject), count: rows.length, total: count?.total ?? 0, limit, offset })
+    // 带上该项目最近一条 Git 导入任务的状态，前端据此显示徽标并决定是否轮询
+    const projectIds = rows.map((row) => row.id)
+    const jobs = projectIds.length
+      ? await db.select().from(projectImportJobs).where(inArray(projectImportJobs.projectId, projectIds)).orderBy(desc(projectImportJobs.createdAt))
+      : []
+    const latest = new Map<string, typeof projectImportJobs.$inferSelect>()
+    for (const job of jobs) if (!latest.has(job.projectId)) latest.set(job.projectId, job)
+
+    sendSuccess(res, {
+      projects: rows.map((row) => ({
+        ...formatProject(row),
+        importStatus: latest.get(row.id)?.status ?? null,
+        importError: latest.get(row.id)?.error ?? null,
+      })),
+      count: rows.length,
+      total: count?.total ?? 0,
+      limit,
+      offset,
+    })
   })
 
   router.post('/', async (req, res) => {

@@ -62,10 +62,11 @@ v-code/
 │   │   ├── deploy/      静态网站发布：构建计划、产物解包、部署记录与站点地址
 │   │   ├── tools/       MCP / Skill 内置目录、用户级安装记录与本轮勾选解析
 │   │   ├── usage/       用量聚合：复用 conversations 的 token 字段，按用户/项目汇总
+│   │   ├── git/         Git 导入：URL/分支白名单、后台 clone 任务、重启自愈、错误翻译
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、工具安装、用量、聊天、取消
+│   │   └── routes/      接口：项目（含 Git 导入）、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、工具安装、用量、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则、本轮 MCP/Skill 注入，独立依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -79,10 +80,10 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects（含用量概览卡片）、Chat（含思考、工具卡片、存档卡片、输入框工具下拉与右侧工作区：文件 / 预览 / 版本 / 发布）
+│       ├── pages/       页面：Login、Homepage（含 Git 导入弹窗）、Projects（含用量概览卡片、导入状态徽标与轮询）、Chat（含思考、工具卡片、存档卡片、输入框工具下拉与右侧工作区：文件 / 预览 / 版本 / 发布）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户、本轮工具勾选
-│       ├── services/api/  调用后端接口，统一解包响应（含用户级 MCP / Skill 安装）
+│       ├── services/api/  调用后端接口，统一解包响应（含用户级 MCP / Skill 安装、Git 导入、用量）
 │       ├── components/  ui、ai-elements、UserMenu（当前用户与退出）
 │       └── utils/       消息展开与合并、工具参数解析、耗时格式化
 ├── deploy/              部署：两个镜像、nginx 配置、compose 清单、一键部署与备份脚本
@@ -128,7 +129,8 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 
 | 方法 | 路径 | 作用 |
 |---|---|---|
-| GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先）/ 新建项目 `{name?, prompt?}`（`prompt` 是首页输入的第一句话，进入聊天页后自动发出） |
+| GET / POST | `/api/projects` | 列出（`limit`/`offset` 分页，置顶优先，每项带最近一次 Git 导入的 `importStatus` / `importError`）/ 新建项目 `{name?, prompt?}`（`prompt` 是首页输入的第一句话，进入聊天页后自动发出） |
+| POST | `/api/projects/import-git` | 从公开 GitHub 仓库导入 `{url, branch?, name?}`；立即返回 202（项目 + `jobId` + `pending`），clone 在后台跑，前端按列表状态轮询；失败保留项目并显示原因 |
 | PATCH | `/api/projects/:projectId` | 改名 `{name}` / 置顶 `{pinned}` |
 | POST | `/api/projects/:projectId/threads` | 新建线程 |
 | GET | `/api/sessions/:sessionId?threadId=` | 项目详情、首句 `prompt` 与是否自动发送 `initialPromptState`、线程列表、当前线程的对话与消息（含每轮 `checkpoint` 存档）、流状态；`threadId=new` 返回空草稿 |
@@ -268,7 +270,8 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 13a. MCP/Skill 用户级安装（后端）：用户级安装与归属校验、内置目录与命令白名单、本轮勾选随 stdin 进沙箱、runner 写 SKILL.md 并注入 MCP 配置，真实沙箱里 AI 调用 `mcp__vcode-demo__ping` 返回 `PONG`、通过 `Skill` 工具加载内置手册（原理与操作见 [第 13a 步学习文档](docs/learn/13a-mcp-skill.md)；界面留到 13b，首版只支持 stdio MCP、不存密钥）
 - [x] 13b. 前端工具选择器：输入框「工具」按钮 + 一个下拉里「技能 / 连接器」两页（搜索、点选即安装并勾选、移除、自定义 stdio 连接器只属于连接器页）、已选数量角标、请求体带两个 id 数组（原理与操作见 [第 13b 步学习文档](docs/learn/13b-toolbox.md)；不做大弹窗、市场分类与密钥界面）
 - [x] 14. 用量统计：直接聚合 `conversations` 现有 token 字段（不建新表、不算钱），项目列表页「用量概览」卡片 + 明细弹窗（按项目分组、最近 20 轮），`GET /api/usage/summary?days=`（原理与操作见 [第 14 步学习文档](docs/learn/14-usage.md)）
-- [ ] 之后：GitHub 导入推送、协作者权限、OpenSandbox、容器部署、第二 AgentRuntime
+- [x] 15. Git 导入：首页输入框下方的「从 Git 导入」入口（提交后跳「全部项目」看进度、导入成功后自动打开项目页）、迁移 0008 任务表、202 + 后台 clone + 列表状态轮询、导入中不可进入、失败保留项目并显示原因、真实 Docker 沙箱验证（原理与操作见 [第 15 步学习文档](docs/learn/15-git-import.md)；首版只支持公开 GitHub 仓库、零凭证）
+- [ ] 之后：推送、协作者权限、OpenSandbox、容器部署、第二 AgentRuntime
 
 ## 学习文档
 

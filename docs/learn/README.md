@@ -24,5 +24,6 @@
 | 13a | [MCP / Skill 用户级安装（后端）](13a-mcp-skill.md) | MCP 与 Skill 的生活类比、SDK 原生 `mcpServers` / `skills` / `settingSources`、真实沙箱七组对照实验、每轮清理 Skill 残留、迁移只追加 0007、用户级归属与命令白名单、stdin 协议扩展、真实模型端到端验证 |
 | 13b | [输入框工具选择器（前端）](13b-toolbox.md) | 一个 Popover 里「技能 / 连接器」两页、目录与已安装合并、点选即安装并自动勾选、自定义 stdio 连接器只属于连接器页、zustand 选择状态、`buildChatBody` 纯函数、请求体带两个 id 数组、按钮数量角标、与源码及内部依赖的取舍 |
 | 14 | [用量统计](14-usage.md) | 复用 conversations 现有 token 字段、三表 join 与 owner 隔离、纯函数聚合（轮次 / 三类 token / 只算 completed 的耗时）、按项目分组与最近 20 轮、`days` 过滤、不算钱的原因、项目列表页卡片 + 明细弹窗、与源码 usage_events 的取舍 |
+| 15 | [从 Git 导入](15-git-import.md) | 为什么要「导入中」状态、首页入口与提交后跳「全部项目」、迁移 0008 `project_import_jobs`、202 + 后台 clone + 2s 轮询、URL 白名单与 `quoteArg` 双重防护、零凭证与 `.git` 忽略、重启自愈、真实 Docker 沙箱验证、与源码内网 Git 链路的取舍 |
 
 后续每完成一步，会在这里追加一篇。

@@ -67,6 +67,8 @@ export type SyncFilesResult = {
   errors: { path: string; error: string }[]
 }
 
+export type ImportStatus = 'pending' | 'running' | 'success' | 'failed'
+
 export type ProjectSummary = {
   projectId: string
   sessionId: string
@@ -75,7 +77,12 @@ export type ProjectSummary = {
   pinnedAt: string | null
   createdAt: string
   updatedAt: string
+  /** 最近一次 Git 导入任务的状态；普通项目没有这两个字段 */
+  importStatus?: ImportStatus | null
+  importError?: string | null
 }
+
+export type ImportRepoResult = { project: ProjectSummary; jobId: string; status: ImportStatus }
 
 export type ProjectListResponse = { projects: ProjectSummary[]; count: number; total: number; limit: number; offset: number }
 

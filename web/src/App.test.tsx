@@ -56,6 +56,44 @@ describe('homepage', () => {
     const post = fetchMock.mock.calls.find(([, init]) => init?.method === 'POST')
     expect(JSON.parse(String(post?.[1]?.body))).toEqual({ prompt: '做一个待办应用' })
   })
+
+  it('首页有 Git 导入入口，提交后去「全部项目」看进度', async () => {
+    sessionStorage.clear()
+    const inProgress = session({ importStatus: 'pending' })
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/projects/import-git' && init?.method === 'POST') {
+        return ok({ project: session(), jobId: 'j1', status: 'pending' })
+      }
+      if (url.startsWith('/api/projects')) return ok({ projects: [inProgress], count: 1, total: 1, limit: 6, offset: 0 })
+      if (url.startsWith('/api/usage/summary')) {
+        return ok({ totals: { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, durationMs: 0 }, byProject: [], recent: [] })
+      }
+      return ok(session())
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const router = renderAt('/')
+
+    fireEvent.click(screen.getByRole('button', { name: '从 Git 导入' }))
+    fireEvent.change(await screen.findByLabelText('仓库地址'), { target: { value: 'https://github.com/a/b' } })
+    fireEvent.click(screen.getByRole('button', { name: '开始导入' }))
+
+    await vi.waitFor(() => expect(router.state.location.pathname).toBe('/projects'))
+    const post = fetchMock.mock.calls.find(([url]) => url === '/api/projects/import-git')
+    expect(JSON.parse(String(post?.[1]?.body))).toEqual({ url: 'https://github.com/a/b' })
+    expect(sessionStorage.getItem('vcode:pending-import-project')).toBe('p1')
+  })
+
+  it('首页「最近项目」不显示还在导入中的项目', async () => {
+    const inProgress = session({ projectId: 'p2', sessionId: 'p2', name: '导入中项目', importStatus: 'running' })
+    const done = session({ projectId: 'p1', sessionId: 'p1', name: '已完成项目' })
+    vi.stubGlobal('fetch', vi.fn(async (url: string) =>
+      url.startsWith('/api/projects')
+        ? ok({ projects: [inProgress, done], count: 2, total: 2, limit: 6, offset: 0 })
+        : ok({})))
+    renderAt('/')
+    expect(await screen.findByRole('link', { name: '已完成项目' })).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: '导入中项目' })).not.toBeInTheDocument()
+  })
 })
 
 describe('chat page', () => {

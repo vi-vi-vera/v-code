@@ -5,6 +5,7 @@ import { localUser } from './middleware/local-user.js'
 import { createAgentRouter, createConversationsRouter } from './routes/agent.js'
 import { createDeployRouter } from './routes/deploy.js'
 import { createDeployStaticRouter } from './routes/deploy-static.js'
+import { createGitImportRouter } from './routes/git-import.js'
 import { createHealthRouter } from './routes/health.js'
 import { createProjectsRouter } from './routes/projects.js'
 import { createPreviewRouter, createPreviewProxyRouter } from './routes/preview.js'
@@ -38,6 +39,8 @@ export function createApp(deps: ChatDeps) {
     app.use('/api', localUser(deps.db))
   }
   app.use('/api/projects', createProjectsRouter(deps.db))
+  // Git 导入：POST /import-git 立即返回 202，clone 在后台跑（列表接口带状态给前端轮询）
+  app.use('/api/projects', createGitImportRouter(deps.db, deps.sandbox))
   // 版本列表 / diff 是只读的，放在会话路由之前，保证 /versions/diff 不会被 :versionId 吞掉
   app.use('/api/sessions', createVersionsRouter(deps.db))
   app.use('/api/sessions', createSessionsRouter(deps.db, deps.sandbox, chat))

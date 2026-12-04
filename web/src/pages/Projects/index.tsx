@@ -1,6 +1,6 @@
 import { ArrowLeft, Ellipsis, Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { UserMenu } from '@/components/UserMenu'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { projectAPI } from '@/services/api/projectAPI'
 import { sessionAPI } from '@/services/api/sessionAPI'
 import type { ProjectSummary } from '@/services/api/types'
+import { clearPendingImport, readPendingImport } from '@/utils/pendingImport'
 import { UsageSummary } from './components/UsageSummary'
 
 const PAGE_SIZE = 20
@@ -31,6 +32,49 @@ export function ProjectsPage() {
   const [deleting, setDeleting] = useState<ProjectSummary | null>(null)
   const sentinelRef = useRef<HTMLDivElement | null>(null)
   const hasMore = offset < total
+  const navigate = useNavigate()
+  /** 首页发起、还没等到结果的那次导入；成功后自动打开项目页 */
+  const [pendingTargetId, setPendingTargetId] = useState<string | null>(() => readPendingImport())
+
+  /** 有导入任务时每 2 秒只刷新状态字段，不重置分页（避免把已加载的项目冲掉） */
+  const refreshImportStatus = useCallback(async () => {
+    try {
+      const res = await projectAPI.listProjects({ limit: 100, offset: 0 })
+      const byId = new Map(res.projects.map((p) => [p.projectId, p]))
+      setProjects((prev) =>
+        prev.map((p) => {
+          const fresh = byId.get(p.projectId)
+          return fresh ? { ...p, importStatus: fresh.importStatus, importError: fresh.importError } : p
+        }),
+      )
+      if (pendingTargetId) {
+        const target = byId.get(pendingTargetId)
+        if (target?.importStatus === 'success') {
+          clearPendingImport()
+          setPendingTargetId(null)
+          navigate(`/code/${target.sessionId}`)
+        } else if (
+          (target && target.importStatus !== 'pending' && target.importStatus !== 'running') ||
+          (!target && res.projects.length < 100)
+        ) {
+          // 失败、已是普通项目、或项目已被删：不再等，留在列表页（失败原因显示在列表项上）
+          clearPendingImport()
+          setPendingTargetId(null)
+        }
+      }
+    } catch {
+      // 轮询失败不弹提示，下一轮继续
+    }
+  }, [navigate, pendingTargetId])
+
+  const hasActiveImport = projects.some((p) => p.importStatus === 'pending' || p.importStatus === 'running')
+  useEffect(() => {
+    if (!hasActiveImport && !pendingTargetId) return
+    // 刚从首页跳过来时立刻查一次（可能已经导入完了），之后每 2 秒查一次
+    if (pendingTargetId) void refreshImportStatus()
+    const timer = setInterval(() => void refreshImportStatus(), 2000)
+    return () => clearInterval(timer)
+  }, [hasActiveImport, pendingTargetId, refreshImportStatus])
 
   const loadMore = useCallback(async (from: number) => {
     if (loadingRef.current) return
@@ -120,36 +164,51 @@ export function ProjectsPage() {
       {!loading && projects.length === 0 && <p className="text-sm text-muted-foreground">还没有项目，去首页新建一个吧</p>}
 
       <ul className="divide-y rounded-md border">
-        {projects.map((p) => (
-          <li key={p.projectId} className="flex items-center gap-2 px-3 py-2 hover:bg-accent/50">
-            {p.isPinned && <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label="已置顶" />}
-            <Link to={`/code/${p.sessionId}`} className="min-w-0 flex-1 truncate text-sm">
-              {p.name}
-            </Link>
-            <span className="shrink-0 text-xs text-muted-foreground">{new Date(p.updatedAt).toLocaleString()}</span>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="icon-sm" aria-label={`${p.name} 的操作`}>
-                  <Ellipsis />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onSelect={() => void togglePin(p)}>
-                  {p.isPinned ? <PinOff /> : <Pin />}
-                  {p.isPinned ? '取消置顶' : '置顶'}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setRenaming(p)}>
-                  <Pencil />
-                  重命名
-                </DropdownMenuItem>
-                <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(p)}>
-                  <Trash2 />
-                  删除
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </li>
-        ))}
+        {projects.map((p) => {
+          const importing = p.importStatus === 'pending' || p.importStatus === 'running'
+          return (
+            <li key={p.projectId} className="flex items-center gap-2 px-3 py-2 hover:bg-accent/50">
+              {p.isPinned && <Pin className="size-3.5 shrink-0 text-muted-foreground" aria-label="已置顶" />}
+              {importing ? (
+                <span className="min-w-0 flex-1 truncate text-sm text-muted-foreground" aria-label={`${p.name} 导入中`}>
+                  {p.name}
+                </span>
+              ) : (
+                <Link to={`/code/${p.sessionId}`} className="min-w-0 flex-1 truncate text-sm">
+                  {p.name}
+                </Link>
+              )}
+              {importing && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">导入中…</span>}
+              {p.importStatus === 'failed' && (
+                <span className="min-w-0 truncate text-xs text-destructive" title={p.importError ?? undefined}>
+                  导入失败：{p.importError}
+                </span>
+              )}
+              <span className="shrink-0 text-xs text-muted-foreground">{new Date(p.updatedAt).toLocaleString()}</span>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm" aria-label={`${p.name} 的操作`}>
+                    <Ellipsis />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => void togglePin(p)}>
+                    {p.isPinned ? <PinOff /> : <Pin />}
+                    {p.isPinned ? '取消置顶' : '置顶'}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setRenaming(p)}>
+                    <Pencil />
+                    重命名
+                  </DropdownMenuItem>
+                  <DropdownMenuItem variant="destructive" onSelect={() => setDeleting(p)}>
+                    <Trash2 />
+                    删除
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          )
+        })}
       </ul>
       <div ref={sentinelRef} className="h-8" />
       {loading && <p className="text-center text-sm text-muted-foreground">加载中…</p>}
