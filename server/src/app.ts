@@ -10,6 +10,7 @@ import { createProjectsRouter } from './routes/projects.js'
 import { createPreviewRouter, createPreviewProxyRouter } from './routes/preview.js'
 import { createSessionsRouter } from './routes/sessions.js'
 import { createToolsRouter } from './routes/tools.js'
+import { createUsageRouter } from './routes/usage.js'
 import { createVersionsRouter } from './routes/versions.js'
 import { createWorkspacesRouter } from './routes/workspaces.js'
 import { createSessionStoreRouter } from './session-store/routes.js'
@@ -45,6 +46,7 @@ export function createApp(deps: ChatDeps) {
   app.use('/api/deploy', createDeployRouter(deps.db, deps.sandbox, chat))
   app.use('/api/agent', createToolsRouter(deps.db))
   app.use('/api/agent', createAgentRouter(chat, deps.db))
+  app.use('/api/usage', createUsageRouter(deps.db))
   app.use('/api/conversations', createConversationsRouter(chat))
 
   // 预览页面与资源走 /preview（不是 /api），单独挂同一套会话鉴权
