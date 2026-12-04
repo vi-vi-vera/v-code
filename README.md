@@ -61,10 +61,11 @@ v-code/
 │   │   ├── version/     每轮结束后的文件存档打包与恢复、tar 解析与逐文件差异计算
 │   │   ├── deploy/      静态网站发布：构建计划、产物解包、部署记录与站点地址
 │   │   ├── tools/       MCP / Skill 内置目录、用户级安装记录与本轮勾选解析
+│   │   ├── usage/       用量聚合：复用 conversations 的 token 字段，按用户/项目汇总
 │   │   ├── workspace/   工作区路径校验、文本大小上限、忽略目录清单
 │   │   ├── preview/     预览启动清单、dev server 状态与探活
 │   │   ├── http.ts      统一的响应格式、错误处理和请求校验
-│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、工具安装、聊天、取消
+│   │   └── routes/      接口：项目、会话（含版本恢复）、工作区文件、预览、版本、发布、静态站点、工具安装、用量、聊天、取消
 │   ├── runner/          运行在沙箱里的 AI 进程（含项目生成规则、本轮 MCP/Skill 注入，独立依赖，打包进沙箱镜像）
 │   ├── docker/          沙箱镜像的 Dockerfile
 │   ├── drizzle/         自动生成的数据库迁移 SQL
@@ -78,7 +79,7 @@ v-code/
 │       ├── monaco-setup.ts  本地打包 Monaco 编辑器与语法检查 worker
 │       ├── App.tsx      登录守卫、路由与全局提示
 │       ├── routes/      路由表：首页、项目列表、聊天页
-│       ├── pages/       页面：Login、Homepage、Projects、Chat（含思考、工具卡片、存档卡片、输入框工具下拉与右侧工作区：文件 / 预览 / 版本 / 发布）
+│       ├── pages/       页面：Login、Homepage、Projects（含用量概览卡片）、Chat（含思考、工具卡片、存档卡片、输入框工具下拉与右侧工作区：文件 / 预览 / 版本 / 发布）
 │       ├── hooks/       useAgent：发送、流式接收、停止、刷新后轮询补齐
 │       ├── stores/      全局状态（zustand）：会话、登录用户、本轮工具勾选
 │       ├── services/api/  调用后端接口，统一解包响应（含用户级 MCP / Skill 安装）
@@ -155,6 +156,7 @@ curl -N -X POST localhost:4000/api/agent/sandbox/chat -H 'content-type: applicat
 | DELETE | `/api/agent/mcps/install/:installationId` / `/api/agent/skills/install/:installationId` | 移除安装（软删） |
 | POST | `/api/agent/sandbox/chat` | 发送消息 `{sessionId, threadId?, prompt, model?, selectedMcpInstallationIds?, selectedSkillIds?}`，以 SSE 流式返回（Vercel AI SDK UI 消息流）。两个 `selected*` 是本轮勾选的安装 id，必须属于当前用户且仍已安装，否则 400。`threadId` 不传用最近的线程，传 `new` 新建线程；结束块带回 `threadId`。项目里已有一轮在跑时返回 423 |
 | POST | `/api/conversations/:conversationId/cancel` | 取消正在运行的一轮 |
+| GET | `/api/usage/summary?days=` | 当前用户的用量汇总：轮次、输入 / 输出 / 缓存读 token、总耗时（只算正常结束的轮次）、按项目分组与最近 20 轮明细；`days` 省略为全部历史（1～365） |
 | POST | `/api/agent/sandbox/claude-session-store/*` | 沙箱内 runner 回调用，读写 AI 会话记录（凭签名 token 访问） |
 | GET | `/api/auth/github` | 生成 state 后 302 跳到 GitHub 授权页 |
 | GET | `/api/auth/github/callback` | 校验 state、用 code 换 token、建/更新用户并发会话 cookie，跳回首页 |
@@ -265,7 +267,8 @@ cp .env.example .env    # 填入真实配置；这个文件不会提交
 - [x] 12b. 静态网站发布（前端）：右侧「发布」tab 一键发布与 2 秒进度轮询、站点地址新窗口打开、部署历史、重新发布与二次确认下线（原理与操作见 [第 12b 步学习文档](docs/learn/12b-deploy-panel.md)；不展示构建日志，站点公开可访问）
 - [x] 13a. MCP/Skill 用户级安装（后端）：用户级安装与归属校验、内置目录与命令白名单、本轮勾选随 stdin 进沙箱、runner 写 SKILL.md 并注入 MCP 配置，真实沙箱里 AI 调用 `mcp__vcode-demo__ping` 返回 `PONG`、通过 `Skill` 工具加载内置手册（原理与操作见 [第 13a 步学习文档](docs/learn/13a-mcp-skill.md)；界面留到 13b，首版只支持 stdio MCP、不存密钥）
 - [x] 13b. 前端工具选择器：输入框「工具」按钮 + 一个下拉里「技能 / 连接器」两页（搜索、点选即安装并勾选、移除、自定义 stdio 连接器只属于连接器页）、已选数量角标、请求体带两个 id 数组（原理与操作见 [第 13b 步学习文档](docs/learn/13b-toolbox.md)；不做大弹窗、市场分类与密钥界面）
-- [ ] 之后：OpenSandbox、容器部署、GitHub 导入推送、协作者、用量统计
+- [x] 14. 用量统计：直接聚合 `conversations` 现有 token 字段（不建新表、不算钱），项目列表页「用量概览」卡片 + 明细弹窗（按项目分组、最近 20 轮），`GET /api/usage/summary?days=`（原理与操作见 [第 14 步学习文档](docs/learn/14-usage.md)）
+- [ ] 之后：GitHub 导入推送、协作者权限、OpenSandbox、容器部署、第二 AgentRuntime
 
 ## 学习文档
 
